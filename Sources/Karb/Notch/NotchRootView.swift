@@ -1,0 +1,401 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Black shape with small outward curves where it meets the top edge of the screen.
+struct NotchShape: Shape {
+    var top: CGFloat
+    var bottom: CGFloat
+    /// Leaves out the line along the top of the screen.
+    var open = false
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(top, bottom) }
+        set { top = newValue.first; bottom = newValue.second }
+    }
+
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX - top, y: r.minY))
+        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.minY + top), control: CGPoint(x: r.minX, y: r.minY))
+        p.addLine(to: CGPoint(x: r.minX, y: r.maxY - bottom))
+        p.addArc(center: CGPoint(x: r.minX + bottom, y: r.maxY - bottom), radius: bottom, startAngle: .degrees(180), endAngle: .degrees(90), clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX - bottom, y: r.maxY))
+        p.addArc(center: CGPoint(x: r.maxX - bottom, y: r.maxY - bottom), radius: bottom, startAngle: .degrees(90), endAngle: .degrees(0), clockwise: true)
+        p.addLine(to: CGPoint(x: r.maxX, y: r.minY + top))
+        p.addQuadCurve(to: CGPoint(x: r.maxX + top, y: r.minY), control: CGPoint(x: r.maxX, y: r.minY))
+        if !open { p.closeSubpath() }
+        return p
+    }
+}
+
+struct NotchRootView: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var live = LiveCenter.shared
+    @ObservedObject private var media = MediaService.shared
+    @ObservedObject private var pomo = PomodoroService.shared
+    @ObservedObject private var calendar = CalendarService.shared
+    @ObservedObject private var permissions = PermissionCenter.shared
+    @ObservedObject private var ambient = AmbientColorService.shared
+
+    private var expanded: Bool { vm.mode != .closed }
+
+    var body: some View {
+        let size = vm.size
+        let shape = NotchShape(top: expanded ? 10 : 6, bottom: expanded ? 24 : size.height > vm.notch.height + 20 ? 20 : size.height > vm.notch.height + 6 ? 14 : 10)
+        ZStack(alignment: .top) {
+            if let c = ambient.color, prefs.d.frameMode == .live { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: true).transition(.opacity) }
+            shape.fill(.black)
+                .shadow(color: .black.opacity(expanded ? 0.45 : 0), radius: 16, y: 6)
+            content
+                .frame(width: size.width, height: size.height, alignment: .top)
+                .clipShape(shape)
+            if let c = ambient.color { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: false).transition(.opacity) }
+        }
+        .frame(width: size.width, height: size.height)
+        .contentShape(Rectangle())
+        .onTapGesture { if vm.mode == .closed { vm.open() } }
+        .contextMenu {
+            Button(tr("Settings…")) { SettingsWindow.show() }
+            Button(tr("Customize the island…")) { SettingsWindow.show(.island) }
+            Button(tr("Hide the island") + (prefs.d.hotkeys[HotKeyAction.hide.rawValue].map { "  \($0.label)" } ?? "")) { NotchManager.shared.toggleHidden() }
+            Button(tr("Snooze for %d min", prefs.d.snoozeMinutes)) { NotchManager.shared.snooze() }
+            if ambient.available != false { Button(tr("Scan a color")) { ColorScan.shared.start() } }
+            if ambient.color != nil { Button(tr("Back to black")) { ambient.clear() } }
+            Divider()
+            Button(tr("Quit Karb")) { NSApp.terminate(nil) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: size)
+        .coordinateSpace(name: "root")
+        .environment(\.colorScheme, .dark)
+        .environmentObject(vm)
+        .tint(prefs.accent)
+    }
+
+    @ViewBuilder private var content: some View {
+        switch vm.mode {
+        case .closed: CollapsedView(vm: vm).transition(.opacity)
+        case .open: ExpandedView(vm: vm).transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
+        case .drop: DropView(vm: vm).transition(.opacity)
+        case .snap: SnapView(vm: vm).transition(.opacity)
+        }
+    }
+}
+
+// MARK: Collapsed strip
+
+struct CollapsedView: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var live = LiveCenter.shared
+    @ObservedObject private var media = MediaService.shared
+    @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var permissions = PermissionCenter.shared
+
+    var body: some View {
+        if let item = live.current, let layout = item.layout {
+            IslandView(layout: layout, notch: vm.notch).id(item.id).transition(.opacity)
+        } else if let item = live.current {
+            VStack(spacing: 0) {
+                HStack(spacing: 0) {
+                    left(item).frame(width: item.wing)
+                    Color.clear.frame(width: vm.notch.width)
+                    right(item).frame(width: item.wing)
+                }
+                .frame(height: vm.notch.height)
+                if let b = item.below {
+                    Text(b).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        .padding(.horizontal, 14).frame(height: 20)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .id(item.id)
+            .transition(.opacity)
+        }
+    }
+
+    @ViewBuilder private func left(_ i: LiveItem) -> some View {
+        switch i.kind {
+        case .media, .idle: EmptyView()
+        case .permission: Image(systemName: "hand.raised.fill").glyph(prefs.accent)
+        case .pomodoro: Image(systemName: PomodoroService.shared.phase.icon).glyph(prefs.accent)
+        case .event(let e): RoundedRectangle(cornerRadius: 2).fill(e.color).frame(width: 4, height: 16)
+        case .notice(let icon, let image, _):
+            if let image { Image(nsImage: image).resizable().frame(width: 20, height: 20) } else { Image(systemName: icon).glyph(.white) }
+        case .level(let icon, _): Image(systemName: icon).glyph(.white)
+        }
+    }
+
+    @ViewBuilder private func right(_ i: LiveItem) -> some View {
+        switch i.kind {
+        case .media, .idle: EmptyView()
+        case .permission(let n): Text("\(n)").small()
+        case .pomodoro: TimelineView(.periodic(from: .now, by: 1)) { t in Text(mmss(PomodoroService.shared.left(at: t.date))).small() }
+        case .event(let e): TimelineView(.periodic(from: .now, by: 15)) { t in Text("\(max(0, Int((e.start.timeIntervalSince(t.date) / 60).rounded(.up)))) min").small() }
+        case .notice(_, _, let text): Text(text).small()
+        case .level(_, let v): Bar(value: v, color: .white, height: 5).frame(width: 58).animation(.easeOut(duration: 0.15), value: v)
+        }
+    }
+}
+
+private extension Image { func glyph(_ c: Color) -> some View { font(.system(size: 13, weight: .semibold)).foregroundStyle(c) } }
+private extension Text { func small() -> some View { font(.system(size: 11, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7) } }
+
+/// Decorative bars; Karb does not listen to the audio itself.
+/// Bars that move while music plays. Core Animation runs them outside Karb, so they cost it nothing per frame.
+struct MusicBars: NSViewRepresentable {
+    var color: Color
+    var playing: Bool
+
+    func makeNSView(context: Context) -> BarsView { BarsView() }
+    func updateNSView(_ v: BarsView, context: Context) { v.update(NSColor(color).cgColor, playing) }
+
+    final class BarsView: NSView {
+        private let bars = (0..<4).map { _ in CALayer() }
+        private(set) var playing = false
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            for b in bars { layer?.addSublayer(b) }
+        }
+        required init?(coder: NSCoder) { nil }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func update(_ color: CGColor, _ on: Bool) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for b in bars where b.backgroundColor != color { b.backgroundColor = color }
+            CATransaction.commit()
+            if on != playing { playing = on; animate() }
+        }
+
+        override func layout() {
+            super.layout()
+            let w = (bounds.width - 6) / 4
+            guard w > 0, bars[0].position.y != bounds.midY || bars[0].bounds.width != w else { return }
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            for (i, b) in bars.enumerated() {
+                b.bounds = CGRect(x: 0, y: 0, width: w, height: bounds.height * 0.25)
+                b.position = CGPoint(x: CGFloat(i) * (w + 2) + w / 2, y: bounds.midY)
+                b.cornerRadius = w / 2
+            }
+            CATransaction.commit()
+            animate()
+        }
+
+        // Layers lose their animations when the view leaves its window.
+        override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window != nil { animate() } }
+
+        private func animate() {
+            for (i, b) in bars.enumerated() {
+                b.removeAllAnimations()
+                guard playing, bounds.height > 0 else { continue }
+                let a = CAKeyframeAnimation(keyPath: "bounds.size.height")
+                a.values = [[0.35, 0.9, 0.5, 1, 0.35], [0.8, 0.4, 1, 0.55, 0.8], [0.5, 1, 0.35, 0.75, 0.5], [0.95, 0.45, 0.7, 0.35, 0.95]][i].map { bounds.height * $0 }
+                a.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
+                a.duration = [1.5, 1.25, 1.7, 1.1][i]
+                a.repeatCount = .infinity
+                a.isRemovedOnCompletion = false
+                a.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 24)
+                b.add(a, forKey: "bars")
+            }
+        }
+        var moving: Bool { bars.allSatisfy { $0.animation(forKey: "bars") != nil } }
+    }
+}
+
+// MARK: Expanded
+
+struct ExpandedView: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Image(systemName: vm.module.icon).symbolRenderingMode(.monochrome).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).colorMultiply(prefs.accent)
+                    Text(vm.module.title).strong(12.5)
+                    if vm.module == .dashboard { ProfilePicker() }
+                    Spacer(minLength: 0)
+                }
+                .frame(maxWidth: .infinity)
+                Color.clear.frame(width: vm.physical ? vm.notch.width + 12 : 20)
+                HStack(spacing: 2) {
+                    Spacer(minLength: 0)
+                    if vm.module != .dashboard { IconButton(icon: "macwindow", help: tr("Open in a window")) { ModuleWindow.toggle(vm.module) } }
+                    IconButton(icon: "slider.horizontal.3", active: vm.arranging, help: vm.arranging ? tr("Done") : tr("Customize")) {
+                        if !vm.arranging, vm.module != .dashboard, prefs.isOn(.dashboard) { vm.select(.dashboard) }
+                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging.toggle() }
+                    }
+                    IconButton(icon: vm.pinned ? "pin.fill" : "pin", active: vm.pinned, help: tr("Keep open")) { vm.pinned.toggle() }
+                    IconButton(icon: "gearshape.fill", help: tr("Settings…")) { SettingsWindow.show() }
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .padding(.horizontal, 18)
+            .frame(height: max(vm.notch.height, 34))
+
+            ModuleView(module: vm.module)
+                .padding(.horizontal, 16)
+                .frame(height: vm.module.contentHeight)
+                .id(vm.module)
+                .transition(.opacity)
+
+            TabStrip(vm: vm).frame(height: NotchVM.tabBar).padding(.top, 4)
+        }
+    }
+}
+
+struct ProfilePicker: View {
+    @ObservedObject private var prefs = Prefs.shared
+    var body: some View {
+        Menu {
+            ForEach(prefs.d.profiles) { p in Button { prefs.d.activeProfile = p.id } label: { Label(p.name, systemImage: p.icon) } }
+        } label: {
+            Label(prefs.currentProfile.name, systemImage: prefs.currentProfile.icon).font(.system(size: 10.5, weight: .medium))
+        }
+        .menuStyle(.button).buttonStyle(.plain)
+        .foregroundStyle(.white.opacity(0.8))
+        .padding(.horizontal, 8).padding(.vertical, 3)
+        .background(.white.opacity(0.1), in: Capsule())
+        .fixedSize()
+    }
+}
+
+struct TabStrip: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var notes = NotificationsService.shared
+    @Namespace private var ns
+    @State private var drag: RowDrag?
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(prefs.enabledModules.enumerated()), id: \.element) { i, m in
+                let on = vm.module == m
+                Button { vm.select(m) } label: {
+                    Image(systemName: m.icon)
+                        .symbolRenderingMode(.monochrome)
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(.white).colorMultiply(on ? .black : .white).opacity(on ? 1 : 0.6)
+                        .frame(width: 32, height: 24)
+                        .background { if on { Capsule().fill(prefs.accent).matchedGeometryEffect(id: "tab", in: ns) } }
+                        .overlay(alignment: .topTrailing) {
+                            if m == .notifications, notes.unread > 0, !on { Circle().fill(.red).frame(width: 6, height: 6).offset(x: -5, y: 2) }
+                        }
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(m.title)
+                .accessibilityLabel(m.title)
+                .reorderable(vm.arranging, i, prefs.enabledModules.count, step: 35, $drag) { prefs.moveModule($0, $1) }
+                .contextMenu { Button(tr("Hide %@", m.title)) { prefs.setModule(m, on: false); if vm.module == m, let f = prefs.enabledModules.first { vm.select(f) } } }
+            }
+            let hidden = prefs.d.moduleOrder.filter { !prefs.isOn($0) }
+            if vm.arranging, !hidden.isEmpty {
+                Menu { ForEach(hidden) { m in Button { prefs.setModule(m, on: true) } label: { Label(m.title, systemImage: m.icon) } } } label: { Image(systemName: "plus") }
+                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28, height: 24).accessibilityLabel(tr("Add a module"))
+            }
+        }
+        .padding(3)
+        .background(.white.opacity(0.06), in: Capsule())
+        .overlay { if vm.arranging { Capsule().strokeBorder(prefs.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+    }
+}
+
+// MARK: Drop and snap overlays
+
+struct DropView: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        let tiles = DropRunner.tiles
+        VStack(spacing: 8) {
+            Color.clear.frame(height: vm.notch.height - 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: max(1, min(tiles.count, 7))), spacing: 8) {
+                ForEach(tiles) { t in
+                    let on = vm.dropHover == t.id
+                    VStack(spacing: 6) {
+                        Image(systemName: t.action.icon).font(.system(size: 20, weight: .medium)).frame(height: 24)
+                        Text(t.title).font(.system(size: 10.5, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8).padding(.horizontal, 5)
+                    }
+                    .foregroundStyle(on ? .black : .white)
+                    .frame(maxWidth: .infinity).frame(height: 80)
+                    .background(on ? AnyShapeStyle(prefs.accent) : AnyShapeStyle(.white.opacity(0.08)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .scaleEffect(on ? 1.04 : 1)
+                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: on)
+                    .onDrop(of: [.fileURL], isTargeted: Binding(get: { on }, set: { vm.dropHover = $0 ? t.id : (vm.dropHover == t.id ? nil : vm.dropHover) })) { providers in
+                        loadURLs(providers) { DropRunner.run(t, $0) }
+                        vm.close()
+                        return true
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+        }
+    }
+}
+
+@MainActor func loadURLs(_ providers: [NSItemProvider], _ done: @escaping @MainActor ([URL]) -> Void) {
+    Task { @MainActor in
+        var out: [URL] = []
+        for p in providers {
+            let url: URL? = await withCheckedContinuation { c in _ = p.loadObject(ofClass: URL.self) { u, _ in c.resume(returning: u) } }
+            if let url, url.isFileURL { out.append(url) }
+        }
+        done(out)
+    }
+}
+
+struct SnapFrames: PreferenceKey {
+    static let defaultValue: [SnapLayout: CGRect] = [:]
+    static func reduce(value: inout [SnapLayout: CGRect], nextValue: () -> [SnapLayout: CGRect]) { value.merge(nextValue()) { $1 } }
+}
+
+struct SnapView: View {
+    @ObservedObject var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        let layouts = prefs.d.snapLayouts
+        VStack(spacing: 6) {
+            Color.clear.frame(height: vm.notch.height - 2)
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(66), spacing: 8), count: layouts.count > 8 ? (layouts.count + 1) / 2 : max(1, layouts.count)), spacing: 8) {
+                ForEach(layouts) { l in
+                    let on = vm.snapHover == l
+                    GeometryReader { g in
+                        let i = CGRect(x: 4, y: 4, width: g.size.width - 8, height: g.size.height - 8)
+                        RoundedRectangle(cornerRadius: 8).fill(.white.opacity(on ? 0.2 : 0.08))
+                        RoundedRectangle(cornerRadius: 4).fill(on ? prefs.accent : .white.opacity(0.55))
+                            .frame(width: i.width * l.unit.width - 1, height: i.height * l.unit.height - 1)
+                            .offset(x: i.minX + i.width * l.unit.minX, y: i.minY + i.height * l.unit.minY)
+                    }
+                    .frame(width: 66, height: 52)
+                    .scaleEffect(on ? 1.06 : 1)
+                    .animation(.spring(response: 0.22, dampingFraction: 0.7), value: on)
+                    .background(GeometryReader { g in Color.clear.preference(key: SnapFrames.self, value: [l: g.frame(in: .named("root")).insetBy(dx: -4, dy: -4)]) })
+                    .accessibilityLabel(l.title)
+                }
+            }
+        }
+        .onPreferenceChange(SnapFrames.self) { f in MainActor.assumeIsolated { vm.snapFrames = f } }
+    }
+}
+
+/// A crisp coloured line around the black island. The live mode adds a soft light, drawn behind the island
+/// so the inside stays black.
+struct IslandFrame: View {
+    let color: Color
+    let outline: NotchShape
+    let glows: Bool
+    var body: some View {
+        outline.stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+            .shadow(color: glows ? color.opacity(0.9) : .clear, radius: 6, y: 1)
+            .shadow(color: glows ? color.opacity(0.55) : .clear, radius: 14, y: 3)
+            .allowsHitTesting(false)
+    }
+}
+

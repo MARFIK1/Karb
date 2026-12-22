@@ -1,0 +1,133 @@
+import SwiftUI
+
+/// Small shared building blocks for the dark notch surface.
+extension View {
+    func card(_ radius: CGFloat = 12, padding: CGFloat = 10) -> some View {
+        self.padding(padding).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+    }
+}
+
+struct IconButton: View {
+    let icon: String
+    var size: CGFloat = 12
+    var box: CGFloat = 24
+    var active = false
+    var help = ""
+    let action: () -> Void
+    @State private var hover = false
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: size, weight: .semibold))
+                .foregroundStyle(active ? prefs.accent : .white.opacity(hover ? 1 : 0.7))
+                .frame(width: box, height: box)
+                .background(.white.opacity(hover ? 0.14 : 0), in: Circle())
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(help)
+        .accessibilityLabel(help.isEmpty ? icon : help)
+    }
+}
+
+struct PillButton: View {
+    let title: String
+    var icon: String?
+    var prominent = false
+    let action: () -> Void
+    @State private var hover = false
+    @ObservedObject private var prefs = Prefs.shared
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                if let icon { Image(systemName: icon) }
+                Text(title).lineLimit(1)
+            }
+            .font(.system(size: 11, weight: .semibold))
+            .foregroundStyle(prominent ? .black : .white)
+            .padding(.horizontal, 11)
+            .padding(.vertical, 5)
+            .background(prominent ? AnyShapeStyle(prefs.accent.opacity(hover ? 0.85 : 1)) : AnyShapeStyle(.white.opacity(hover ? 0.2 : 0.12)), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+    }
+}
+
+struct Ring: View {
+    var value: Double
+    var color: Color
+    var width: CGFloat = 5
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(color.opacity(0.2), lineWidth: width)
+            Circle().trim(from: 0, to: min(max(value, 0), 1))
+                .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .padding(width / 2)
+        .animation(.easeOut(duration: 0.4), value: value)
+    }
+}
+
+struct Bar: View {
+    var value: Double
+    var color: Color = .white
+    var height: CGFloat = 5
+
+    var body: some View {
+        GeometryReader { g in
+            Capsule().fill(.white.opacity(0.15))
+                .overlay(alignment: .leading) {
+                    Capsule().fill(color).frame(width: g.size.width * min(max(value, 0), 1))
+                }
+                .clipShape(Capsule())
+        }
+        .frame(height: height)
+    }
+}
+
+struct EmptyState: View {
+    let icon: String
+    let text: String
+    var button: String?
+    var action: () -> Void = {}
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
+            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+                .multilineTextAlignment(.center).frame(maxWidth: 380)
+            if let button { PillButton(title: button, prominent: true, action: action) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+struct DarkField: View {
+    let placeholder: String
+    @Binding var text: String
+    var icon: String?
+    var onSubmit: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.4)))
+                .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.white).onSubmit(onSubmit)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+}
+
+extension Text {
+    func dim(_ size: CGFloat = 11) -> some View { font(.system(size: size)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+    func strong(_ size: CGFloat = 12) -> some View { font(.system(size: size, weight: .semibold)).foregroundStyle(.white).lineLimit(1) }
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleIdentifier</key><string>app.karb.Karb</string>
+	<key>CFBundleName</key><string>Karb</string>
+	<key>CFBundleExecutable</key><string>Karb</string>
+	<key>CFBundleIconFile</key><string>AppIcon</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleShortVersionString</key><string>0.1.0</string>
+	<key>CFBundleVersion</key><string>1</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleLocalizations</key><array><string>en</string><string>pl</string></array>
+	<key>LSMinimumSystemVersion</key><string>14.0</string>
+	<key>LSUIElement</key><true/>
+	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
+	<key>NSAppleEventsUsageDescription</key><string>Karb controls music playback and switches dark mode.</string>
+	<key>NSCalendarsFullAccessUsageDescription</key><string>Karb shows your upcoming events in the notch.</string>
+	<key>NSRemindersFullAccessUsageDescription</key><string>Karb keeps your tasks in sync with Reminders.</string>
+	<key>NSBluetoothAlwaysUsageDescription</key><string>Karb shows connected devices and their battery levels.</string>
+	<key>NSCameraUsageDescription</key><string>Karb shows you a mirror in the notch. Nothing is recorded.</string>
+	<key>NSLocationUsageDescription</key><string>Karb uses your approximate location for the weather forecast.</string>
+	<key>NSLocationWhenInUseUsageDescription</key><string>Karb uses your approximate location for the weather forecast.</string>
+</dict>
+</plist>

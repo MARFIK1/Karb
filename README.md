@@ -1,0 +1,109 @@
+# Karb
+
+A free, open source control center for the MacBook notch. *Karb* is Polish for "notch".
+No account, no trial, no tracking. macOS 14 or later; Macs without a notch get a virtual one.
+
+![Dashboard](docs/dashboard.png)
+
+## Build and run
+
+You need only the Xcode Command Line Tools (`xcode-select --install`).
+
+```bash
+scripts/build.sh
+open build/Karb.app
+```
+
+Move the pointer over the notch to open it. Right-click it, or use the menu bar icon, for Settings.
+To keep it, copy `build/Karb.app` to Applications.
+
+`scripts/package.sh` makes `build/Karb.dmg` for Apple Silicon and Intel. Without an Apple Developer ID the app is not
+notarized, so macOS blocks the first launch of a downloaded copy: open it once, then choose
+System Settings → Privacy & Security → Open Anyway.
+
+## Make it yours
+
+![Customizing the open notch](docs/customize.png)
+
+- **Island:** Settings → Island. Drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
+  to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
+- **Open notch:** click the sliders icon. Drag widgets and module icons into a new order, change, add or remove them.
+<img src="docs/island.png" width="480" alt="Island editor">
+
+- **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
+- **Profiles, accent color, frame color, shortcuts, drop actions** and more are in Settings.
+
+## What it does
+
+| Area | Features |
+| --- | --- |
+| Dashboard | One to five widgets per profile, profiles that switch by time of day, launcher, Shortcuts, quick toggles, sleep timer, mirror |
+| Media | Browsers, Spotify, Apple Music and other players: title, seeking, transport, synced lyrics from LRCLIB; covers for Spotify and Apple Music; a music card on the lock screen |
+| Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
+| Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
+| Work | Claude Code sessions with allow and deny buttons, GitHub and GitLab reviews, translation with Apple, Ollama or OpenAI |
+| Files | Shelf, and drop actions: AirDrop, zip, unzip, convert, copy, move, iCloud Drive, open, trash |
+| Windows | Drag a window to the top and drop it on one of 15 layouts |
+| System | CPU, memory, storage, network, battery, Bluetooth battery levels, volume and brightness notices |
+
+Every module can be hidden or dragged to another place, and most open in their own window. English and Polish.
+
+## Not there yet
+
+- Covers for media from browsers and other players (the app icon is shown instead)
+- Cursor sessions
+- Bitbucket and Jira
+- Replying to notifications
+- Switching profiles with macOS Focus
+- More languages
+
+## Permissions and privacy
+
+Everything is optional and asked for only when you turn a feature on.
+
+| Permission | Used for |
+| --- | --- |
+| Accessibility | Window snap, notifications |
+| Automation | Spotify, Apple Music, dark mode toggle |
+| Calendar, Reminders | Events, task sync |
+| Bluetooth | Connected devices and batteries |
+| Camera, Location | Mirror, local weather |
+
+Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. Karb contacts the network only for
+the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), code reviews,
+and the translation server you choose.
+
+Answering Claude Code from the notch is off until you turn it on in Settings → AI Coding. That adds a `PermissionRequest`
+hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`). The hook talks to Karb over a socket only
+your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual.
+
+Local builds are signed ad hoc, so macOS may forget permissions after a rebuild. If Accessibility looks enabled but does
+nothing, remove Karb from the list in System Settings and add it again. Set `SIGN_ID` to sign with your own certificate.
+
+## Development
+
+```bash
+DEBUG=1 scripts/build.sh      # fast incremental build
+scripts/test.sh               # tests, with a temporary data folder
+scripts/check-strings.sh      # finds texts without a translation
+build/Karb.app/Contents/MacOS/Karb --snapshot shots   # renders every screen with sample data
+```
+
+`Core` holds settings and shared UI, `Notch` the window and its states, `Services` data sources, `Modules` the views.
+To add a module: a case in `ModuleID`, a view, and a line in `ModuleView`.
+To add something to the island: a case in `IslandItem` with a name, icon and width, and its view in `IslandItemView`.
+See [CONTRIBUTING.md](CONTRIBUTING.md).
+
+Hold something colorful at the camera for a second and the notch takes its color. Karb reads the True Tone light sensor for
+this, not the camera, and stores nothing. When something covers the sensor in a lit room, the
+screen lights it up for a moment to read it. In a dark room choose "Scan a color" from the notch's right-click menu: the screen
+then lights the object for a few seconds. Settings → General has three modes: live, the last saved color
+(which you can also pick by hand), or all black.
+
+These private parts of macOS are used: SkyLight to show the music card above the lock screen and to notice full-screen apps, IOKit's HID events for the
+light sensor, DisplayServices for brightness, and MediaRemote for media from browsers and other players,
+read through the built-in `osascript` because macOS 15.4 and later do not answer ordinary apps. A macOS update may break any of these.
+
+## License
+
+MIT

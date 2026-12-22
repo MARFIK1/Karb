@@ -1,0 +1,251 @@
+import SwiftUI
+
+struct DashProfile: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name: String
+    var icon: String
+    var slots: [WidgetID]
+    /// When set, the profile becomes active between these hours.
+    var scheduled = false
+    var fromHour = 9
+    var toHour = 17
+}
+
+struct KeyCombo: Codable, Equatable {
+    var keyCode: UInt32
+    var modifiers: UInt32 // Carbon flags
+    var label: String
+}
+
+/// The colour around the island: taken from whatever is held at the notch, the last saved one, or none.
+enum FrameMode: String, Codable, CaseIterable { case live, saved, off }
+enum ScreenMode: String, Codable, CaseIterable { case builtin, main, all }
+enum TranslateProvider: String, Codable, CaseIterable { case apple, ollama, openai }
+
+struct PrefsData: Codable {
+    // General
+    var moduleOrder = ModuleID.allCases
+    var disabledModules: [ModuleID] = []
+    var defaultModule: ModuleID = .dashboard
+    var rememberLastModule = false
+    var openOnHover = true
+    var hoverDelay = 0.18
+    var closeDelay = 0.35
+    var haptics = true
+    var hideFromCapture = false
+    var showInFullscreen = true
+    var hideOverVideo = true
+    var screenMode: ScreenMode = .builtin
+    var accentHex = "#FF8A4C"
+    var frameMode = FrameMode.live
+    /// The last colour that was read or picked; empty when there is none.
+    var frameColor = ""
+    /// Light the object with the screen when something covers the sensor in a lit room.
+    var ambientLight = true
+    /// Seconds; 0 keeps the colour until another one is shown.
+    var liveKeep = 60
+    var widthScale = 1.0
+    var verticalNudge = 0.0
+    var virtualNotchWidth = 190.0
+    var snoozeMinutes = 30
+    var language = "system"
+    var hotkeys: [String: KeyCombo] = [:]
+    /// Set once the shortcut for hiding the island got its default, so that clearing it lasts.
+    var hideKeyOffered = false
+
+    // Live strip
+    var liveMedia = true
+    var livePomodoro = true
+    var liveCalendar = true
+    var liveCalendarMinutes = 30
+    var liveBluetooth = true
+    var liveNotifications = true
+    var hudVolume = true
+    var hudBrightness = true
+    var hudPower = true
+    var hudMic = false
+    var hudLock = true
+    var hudTrackChange = true
+    var notificationGlance = 6.0
+
+    // Dashboard
+    var profiles = [
+        DashProfile(name: tr("Work"), icon: "briefcase.fill", slots: [.events, .media, .launcher, .toggles]),
+        DashProfile(name: tr("Home"), icon: "house.fill", slots: [.media, .weather, .tasks, .health]),
+    ]
+    var activeProfile: UUID?
+    var launcherItems: [String] = []
+    var shortcutItems: [String] = []
+    var hideWidgetHeaders = false
+
+    // Media
+    var mediaConnected = false
+    var systemMedia = true
+    var showLyrics = false
+    var lockMusic = true
+    /// What the closed island shows while music plays, and when nothing else is going on.
+    var musicIsland = IslandLayout.large
+    var idleIsland = IslandLayout()
+    var onlineCovers = true
+
+    // Calendar, tasks, day
+    var syncReminders = false
+    var trashDays = 30
+    var dayStart = 8
+    var dayEnd = 22
+    var dayShowTasks = true
+    var dayShowEvents = true
+
+    // Pomodoro
+    var pomoWork = 25
+    var pomoShort = 5
+    var pomoLong = 15
+    var pomoCycles = 4
+    var pomoAutoStart = false
+    var pomoSound = true
+
+    // Screen time
+    var screenTimeOn = true
+    var screenTimeExcluded: [String] = []
+
+    // Health
+    var healthReminders = true
+    var breakEvery = 50
+    var breakGoal = 6
+    var waterGoal = 8
+    var mindfulGoal = 5
+    var eyeBreaks = false
+    var eyeEvery = 20
+
+    // Weather
+    var weatherCity = ""
+    var weatherLat = 0.0
+    var weatherLon = 0.0
+    var weatherUseLocation = false
+    var fahrenheit = false
+
+    // Drop, snap
+    var dropActions: [DropAction] = [.shelf, .airdrop, .zip, .convert, .copyTo, .trash]
+    var copyFolders: [String] = []
+    var moveFolders: [String] = []
+    var convertFormat = "jpeg"
+    var snapOn = true
+    var snapLayouts: [SnapLayout] = [.leftHalf, .rightHalf, .maximize, .leftThird, .centerThird, .rightThird, .topLeft, .topRight, .bottomLeft, .bottomRight]
+
+    // Translation
+    var translateProvider: TranslateProvider = .apple
+    var ollamaURL = "http://localhost:11434"
+    var ollamaModel = "llama3.2"
+    var openaiURL = "https://api.openai.com/v1"
+    var openaiModel = "gpt-4o-mini"
+    var translateFrom = "auto"
+    var translateTo = "en"
+
+    // AI sessions
+    var aiSound = true
+
+    // Code reviews
+    var githubOn = true
+    var gitlabOn = false
+    var gitlabURL = "https://gitlab.com"
+    var includeMyPRs = true
+}
+
+@MainActor final class Prefs: ObservableObject {
+    static let shared = Prefs()
+    private let key = "prefs.v1"
+
+    @Published var d: PrefsData { didSet { scheduleSave() } }
+    private var saveTask: Task<Void, Never>?
+
+    private init() {
+        d = Demo.active ? PrefsData() : Self.load(key: key)
+    }
+
+    private static func load(key: String) -> PrefsData {
+        guard let raw = UserDefaults.standard.data(forKey: key),
+              let saved = try? JSONSerialization.jsonObject(with: raw) as? [String: Any] else { return PrefsData() }
+        return PrefsData.merged(saved: saved)
+    }
+
+    private func scheduleSave() {
+        guard !Demo.active else { return }
+        saveTask?.cancel()
+        saveTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            self?.saveNow()
+        }
+    }
+
+    func saveNow() {
+        guard !Demo.active, let raw = try? JSONEncoder().encode(d) else { return }
+        UserDefaults.standard.set(raw, forKey: key)
+    }
+
+    var enabledModules: [ModuleID] { d.moduleOrder.filter { !d.disabledModules.contains($0) } }
+    func isOn(_ m: ModuleID) -> Bool { !d.disabledModules.contains(m) }
+    var accent: Color { Color(hex: d.accentHex) }
+
+    func editSlots(_ f: (inout [WidgetID]) -> Void) {
+        guard !d.profiles.isEmpty else { return }
+        f(&d.profiles[d.profiles.firstIndex { $0.id == d.activeProfile } ?? 0].slots)
+    }
+    /// Moves a visible module to another visible position; hidden ones keep their places around it.
+    func moveModule(_ from: Int, _ to: Int) {
+        var shown = enabledModules
+        guard shown.indices.contains(from), shown.indices.contains(to), from != to else { return }
+        shown.insert(shown.remove(at: from), at: to)
+        var next = shown.makeIterator()
+        d.moduleOrder = d.moduleOrder.map { isOn($0) ? next.next()! : $0 }
+    }
+    func setModule(_ m: ModuleID, on: Bool) {
+        if on { d.disabledModules.removeAll { $0 == m } } else if enabledModules.count > 1, isOn(m) { d.disabledModules.append(m) }
+    }
+
+    var currentProfile: DashProfile {
+        d.profiles.first { $0.id == d.activeProfile } ?? d.profiles.first
+            ?? DashProfile(name: tr("Work"), icon: "briefcase.fill", slots: [.events, .media, .launcher, .toggles])
+    }
+
+    /// Switches to a scheduled profile when its hours start. Manual choices win until the next hour change.
+    private var lastHour = -1
+    func applySchedule(now: Date = .now) {
+        let hour = Calendar.current.component(.hour, from: now)
+        guard hour != lastHour else { return }
+        lastHour = hour
+        if let p = d.profiles.first(where: { $0.scheduled && $0.fromHour != $0.toHour && Self.contains(hour, $0.fromHour, $0.toHour) }),
+           d.activeProfile != p.id {
+            d.activeProfile = p.id
+        }
+    }
+
+    static func contains(_ hour: Int, _ from: Int, _ to: Int) -> Bool {
+        from < to ? (from..<to).contains(hour) : (hour >= from || hour < to)
+    }
+}
+
+extension PrefsData {
+    /// Overlays saved keys on the defaults. If the result is invalid, keys are applied one by one,
+    /// so adding or changing a setting never wipes the rest.
+    static func merged(saved: [String: Any]) -> PrefsData {
+        guard let base = try? JSONEncoder().encode(PrefsData()),
+              var dict = try? JSONSerialization.jsonObject(with: base) as? [String: Any] else { return PrefsData() }
+        func decode(_ d: [String: Any]) -> PrefsData? {
+            guard let raw = try? JSONSerialization.data(withJSONObject: d) else { return nil }
+            return try? JSONDecoder().decode(PrefsData.self, from: raw)
+        }
+        var out = decode(dict.merging(saved) { $1 })
+        if out == nil {
+            for (k, v) in saved {
+                var attempt = dict
+                attempt[k] = v
+                if decode(attempt) != nil { dict = attempt }
+            }
+            out = decode(dict)
+        }
+        var result = out ?? PrefsData()
+        for m in ModuleID.allCases where !result.moduleOrder.contains(m) { result.moduleOrder.append(m) }
+        return result
+    }
+}

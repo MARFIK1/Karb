@@ -1,0 +1,119 @@
+import SwiftUI
+
+/// Drag-and-drop editor for the closed island. The boxes are arranged like the island itself.
+struct IslandPane: View {
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var music = true
+    @State private var full: IslandZone?
+
+    private var layout: IslandLayout { music ? prefs.d.musicIsland : prefs.d.idleIsland }
+    private func update(_ f: (inout IslandLayout) -> Void) {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { if music { f(&prefs.d.musicIsland) } else { f(&prefs.d.idleIsland) } }
+    }
+    private func place(_ i: IslandItem, _ z: IslandZone?, before o: IslandItem? = nil) {
+        var fits = true
+        update { fits = $0.move(i, to: z, before: o) }
+        full = fits ? nil : z
+    }
+
+    var body: some View {
+        Section {
+            Picker(tr("Edit"), selection: $music) { Text(tr("While music plays")).tag(true); Text(tr("The rest of the time")).tag(false) }.pickerStyle(.segmented).labelsHidden()
+            preview
+            VStack(spacing: 8) {
+                HStack(alignment: .top, spacing: 8) {
+                    zone(.left, tr("Left"))
+                    VStack(spacing: 3) { Image(systemName: "web.camera").font(.system(size: 13)); Text(tr("Camera")).font(.system(size: 10)) }
+                        .foregroundStyle(.white.opacity(0.6)).frame(width: 74, height: 62).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
+                    zone(.right, tr("Right"))
+                }
+                zone(.below, tr("Under the camera"))
+                zone(nil, tr("Not used"))
+            }
+            if let full { Text(tr("There is room for %d items here.", IslandLayout.limit(full))).font(.caption).foregroundStyle(.orange) }
+        } footer: { Text(tr("Drag items between the boxes. You can also right-click an item to move it.")) }
+        Section(tr("Ready-made")) {
+            HStack {
+                if music {
+                    Button(tr("Large")) { update { $0 = .large } }
+                    Button(tr("With progress")) { update { $0 = .slim } }
+                    Button(tr("Small")) { update { $0 = .small } }
+                } else {
+                    Button(tr("Clock and battery")) { update { $0 = IslandLayout(left: [.clock], right: [.battery]) } }
+                    Button(tr("Date and weather")) { update { $0 = IslandLayout(left: [.date], right: [.weather]) } }
+                }
+                Spacer()
+                Button(tr("Clear")) { update { $0 = IslandLayout() } }
+            }
+        }
+    }
+
+    private var preview: some View {
+        let notch = CGSize(width: 185, height: 32), s = layout.size(notch: notch), shape = NotchShape(top: 6, bottom: layout.extra > 20 ? 20 : 10)
+        return ZStack(alignment: .top) {
+            shape.fill(.black).frame(width: s.width, height: s.height)
+            IslandView(layout: layout, notch: notch).clipShape(shape).environment(\.colorScheme, .dark).allowsHitTesting(false)
+        }
+        .frame(maxWidth: .infinity, alignment: .top).frame(height: 120, alignment: .top)
+        .background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)).clipShape(RoundedRectangle(cornerRadius: 10))
+        .accessibilityLabel(tr("Preview"))
+    }
+
+    private func items(_ z: IslandZone?) -> [IslandItem] { z.map { layout[$0] } ?? IslandItem.allCases.filter { !layout.all.contains($0) && (music || !$0.isMusic) } }
+
+    private func zone(_ z: IslandZone?, _ title: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            FlowLayout(spacing: 5) { ForEach(items(z)) { chip($0, z) } }.frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(.quaternary.opacity(z == nil ? 0.35 : 0.7), in: RoundedRectangle(cornerRadius: 9))
+        .overlay { if z != nil { RoundedRectangle(cornerRadius: 9).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(.tertiary) } }
+        .contentShape(Rectangle())
+        .dropDestination(for: String.self) { s, _ in
+            guard let i = s.first.flatMap(IslandItem.init) else { return false }
+            place(i, z); return true
+        }
+    }
+
+    private func chip(_ i: IslandItem, _ z: IslandZone?) -> some View {
+        Label(i.name, systemImage: i.icon).font(.system(size: 11)).lineLimit(1).padding(.horizontal, 8).padding(.vertical, 4)
+            .background(prefs.accent.opacity(z == nil ? 0.15 : 0.35), in: Capsule())
+            .contentShape(Capsule())
+            .draggable(i.rawValue)
+            .dropDestination(for: String.self) { s, _ in
+                guard let d = s.first.flatMap(IslandItem.init) else { return false }
+                place(d, z, before: z == nil ? nil : i); return true
+            }
+            .contextMenu {
+                Button(tr("Left")) { place(i, .left) }
+                Button(tr("Right")) { place(i, .right) }
+                Button(tr("Under the camera")) { place(i, .below) }
+                if z != nil { Divider(); Button(tr("Remove")) { place(i, nil) } }
+            }
+    }
+}
+
+/// Lays chips out in lines, starting a new one when the width runs out.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+    private func arrange(_ width: CGFloat, _ subs: Subviews) -> (CGSize, [CGPoint]) {
+        var p = CGPoint.zero, line: CGFloat = 0, widest: CGFloat = 0, out: [CGPoint] = []
+        for s in subs {
+            let z = s.sizeThatFits(.unspecified)
+            if p.x > 0, p.x + z.width > width { p = CGPoint(x: 0, y: p.y + line + spacing); line = 0 }
+            out.append(p)
+            p.x += z.width + spacing
+            line = max(line, z.height)
+            widest = max(widest, p.x - spacing)
+        }
+        return (CGSize(width: widest, height: p.y + line), out)
+    }
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let r = arrange(proposal.width ?? .infinity, subviews).0
+        return CGSize(width: proposal.width ?? r.width, height: r.height)
+    }
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (s, p) in zip(subviews, arrange(b.width, subviews).1) { s.place(at: CGPoint(x: b.minX + p.x, y: b.minY + p.y), proposal: .unspecified) }
+    }
+}

@@ -1,0 +1,402 @@
+import AppKit
+import Combine
+import SwiftUI
+
+struct Track: Equatable {
+    var title: String
+    var artist: String
+    var album: String
+    var duration: Double
+    var id: String
+}
+
+enum Player: String, CaseIterable {
+    case spotify = "com.spotify.client", music = "com.apple.Music"
+    var name: String { self == .spotify ? "Spotify" : "Apple Music" }
+    var scriptName: String { self == .spotify ? "Spotify" : "Music" }
+    var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: rawValue).isEmpty }
+}
+
+/// Now Playing. Spotify and Apple Music go through public interfaces: their broadcast notifications for
+/// state, and AppleScript for artwork, seeking and transport. Everything else comes from SystemNowPlaying.
+@MainActor final class MediaService: ObservableObject {
+    static let shared = MediaService()
+
+    @Published var player: Player?
+    /// Bundle identifier of a browser or other app when that is what plays; `player` is nil then.
+    @Published private(set) var external: String?
+    @Published private(set) var externalName = ""
+    @Published var track: Track?
+    @Published var playing = false
+    @Published var artwork: NSImage?
+    @Published var tint: Color = .gray
+    @Published var favorite = false
+    @Published var error: String?
+    private var basePosition = 0.0
+    private var baseDate = Date()
+    private var artworkFor = ""
+    private var covers: [String: NSImage] = [:]
+    var onTrackChange: (() -> Void)?
+    private var systemToggle: AnyCancellable?
+    /// Set while macOS itself lists Spotify or Apple Music as what is playing.
+    @Published private(set) var systemPlayer: Player?
+    /// Players whose own notifications arrived; those are more exact than the system's report.
+    private var heard: Set<Player> = []
+
+    func start() {
+        guard !Demo.active else { return }
+        let c = DistributedNotificationCenter.default()
+        c.addObserver(self, selector: #selector(spotifyChanged(_:)), name: .init("com.spotify.client.PlaybackStateChanged"), object: nil, suspensionBehavior: .deliverImmediately)
+        c.addObserver(self, selector: #selector(musicChanged(_:)), name: .init("com.apple.Music.playerInfo"), object: nil, suspensionBehavior: .deliverImmediately)
+        NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appQuit(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
+        if Prefs.shared.d.mediaConnected { Task { await refresh() } }
+        SystemNowPlaying.shared.onReport = { [weak self] in self?.handle($0) }
+        systemToggle = Prefs.shared.$d.map(\.systemMedia).removeDuplicates().receive(on: RunLoop.main)
+            .sink { $0 ? SystemNowPlaying.shared.start() : SystemNowPlaying.shared.stop() }
+    }
+
+    var sourceName: String { external == nil ? player?.name ?? "" : externalName }
+    var canControl: Bool { external != nil || Prefs.shared.d.mediaConnected || viaSystem }
+    /// Without the automation permission, the system's own play and pause commands still reach the player.
+    private var viaSystem: Bool { external != nil || (!Prefs.shared.d.mediaConnected && player != nil && systemPlayer == player) }
+
+    /// Takes over what the system reports, unless it is an app that is already handled directly.
+    func handle(_ r: NowPlayingReport?) {
+        let known = r.flatMap { Player(rawValue: $0.bundle) }
+        if systemPlayer != known { systemPlayer = known }
+        guard let r, !r.title.isEmpty, Player(rawValue: r.bundle) == nil else {
+            let hadExternal = external != nil
+            if hadExternal { clear() }
+            if hadExternal, r != nil, Prefs.shared.d.mediaConnected { Task { await refresh() } }
+            if let r, let p = known, !r.title.isEmpty, !Prefs.shared.d.mediaConnected, player == nil || player == p {
+                let same = track.map { $0.title == r.title && $0.artist == r.artist } ?? false
+                if same || track == nil || !heard.contains(p) {
+                    let t = same ? track! : Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: (p == .spotify ? KnownTracks.id(r.title, r.artist) : nil) ?? "\(r.title)|\(r.artist)")
+                    apply(p, state: r.playing ? "playing" : "paused", track: t, position: r.position())
+                }
+            }
+            return
+        }
+        // Something paused in a browser must not replace music that is playing.
+        if player != nil, playing, !r.playing { return }
+        let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: "\(r.bundle)|\(r.title)|\(r.artist)")
+        let changed = track?.id != t.id
+        if external != r.bundle || changed {
+            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundle)
+            artwork = url.map { NSWorkspace.shared.icon(forFile: $0.path) }
+            tint = artwork.map(Self.averageColor) ?? .gray
+            artworkFor = t.id
+            externalName = r.name.isEmpty ? url?.deletingPathExtension().lastPathComponent ?? r.bundle : r.name
+        }
+        player = nil
+        external = r.bundle
+        error = nil
+        track = t
+        playing = r.playing
+        setPosition(r.position())
+        if changed {
+            favorite = false
+            // Titles of ordinary videos are not sent to the lyrics service unless the user asks.
+            LyricsService.shared.trackChanged(t, automatic: !r.album.isEmpty)
+            if r.playing { onTrackChange?() }
+        }
+    }
+
+    func position(at date: Date = .now) -> Double {
+        let p = playing ? basePosition + date.timeIntervalSince(baseDate) : basePosition
+        return min(max(p, 0), max(track?.duration ?? 0, 0))
+    }
+
+    private func setPosition(_ p: Double) { basePosition = p; baseDate = .now }
+
+    @objc nonisolated private func spotifyChanged(_ n: Notification) {
+        let i = n.userInfo ?? [:]
+        let state = i["Player State"] as? String ?? "Stopped"
+        let t = Track(title: i["Name"] as? String ?? "", artist: i["Artist"] as? String ?? "", album: i["Album"] as? String ?? "",
+                      duration: ((i["Duration"] as? NSNumber)?.doubleValue ?? 0) / 1000, id: i["Track ID"] as? String ?? "")
+        let pos = (i["Playback Position"] as? NSNumber)?.doubleValue ?? 0
+        Task { @MainActor in self.heard.insert(.spotify); KnownTracks.remember(t); self.apply(.spotify, state: state, track: t, position: pos) }
+    }
+
+    @objc nonisolated private func musicChanged(_ n: Notification) {
+        let i = n.userInfo ?? [:]
+        let state = i["Player State"] as? String ?? "Stopped"
+        let title = i["Name"] as? String ?? "", artist = i["Artist"] as? String ?? ""
+        let t = Track(title: title, artist: artist, album: i["Album"] as? String ?? "",
+                      duration: ((i["Total Time"] as? NSNumber)?.doubleValue ?? 0) / 1000, id: "\(title)|\(artist)")
+        Task { @MainActor in
+            // Apple Music does not broadcast the position, so keep ours until the script answers.
+            self.heard.insert(.music)
+            let same = self.track?.id == t.id
+            self.apply(.music, state: state, track: t, position: same ? self.position() : 0)
+            if Prefs.shared.d.mediaConnected { await self.refresh() }
+        }
+    }
+
+    @objc nonisolated private func appQuit(_ n: Notification) {
+        let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
+        Task { @MainActor in if let p = self.player, p.rawValue == id { self.clear() } }
+    }
+
+    private func clear() { player = nil; external = nil; track = nil; playing = false; artwork = nil; artworkFor = "" }
+
+    func apply(_ p: Player, state: String, track t: Track, position: Double) {
+        let isPlaying = state.lowercased() == "playing"
+        // A paused player must not take over from the one that is playing.
+        if external != nil || (player != nil && player != p), playing, !isPlaying { return }
+        if state.lowercased() == "stopped" || t.title.isEmpty {
+            if player == p { clear() }
+            return
+        }
+        let changed = player != p || track?.title != t.title || track?.artist != t.artist
+        external = nil
+        player = p
+        track = t
+        playing = isPlaying
+        setPosition(position)
+        if changed {
+            artwork = nil
+            favorite = false
+            LyricsService.shared.trackChanged(t)
+            if isPlaying { onTrackChange?() }
+        }
+        if artworkFor != t.id, !Demo.active { Task { await loadArtwork(p, t) } }
+    }
+
+    /// First call shows the macOS automation prompt, so it only runs after the user asks to connect.
+    func connect() {
+        Prefs.shared.d.mediaConnected = true
+        artworkFor = ""
+        Task { await refresh() }
+    }
+
+    func refresh() async {
+        guard !Demo.active, external == nil else { return }
+        let order = [player].compactMap { $0 } + Player.allCases.filter { $0 != player }
+        for p in order where p.isRunning {
+            let script = """
+            tell application id "\(p.rawValue)"
+              if player state is stopped then return "stopped"
+              set t to current track
+              set sep to ASCII character 31
+              return (player state as text) & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & (duration of t as text) & sep & (player position as text) & sep & (id of t as text)
+            end tell
+            """
+            let r = await Shell.appleScript(script)
+            guard r.ok else {
+                if r.err.contains("-1743") { error = tr("Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.", p.name) }
+                continue
+            }
+            error = nil
+            let f = r.out.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1F}")
+            guard f.count == 7 else { continue }
+            func num(_ s: String) -> Double { Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0 }
+            let id = p == .spotify ? f[6] : "\(f[1])|\(f[2])"
+            apply(p, state: f[0], track: Track(title: f[1], artist: f[2], album: f[3], duration: p == .spotify ? num(f[4]) / 1000 : num(f[4]), id: id), position: num(f[5]))
+            if playing { break }
+        }
+    }
+
+    private func loadArtwork(_ p: Player, _ t: Track, attempt: Int = 0) async {
+        artworkFor = t.id
+        if let known = covers[t.id] { artwork = known; tint = Self.averageColor(known); return }
+        var image: NSImage?
+        if !Prefs.shared.d.mediaConnected {
+            // Asking the player itself needs the automation permission.
+        } else if p == .spotify {
+            let r = await Shell.appleScript("tell application id \"\(p.rawValue)\" to return artwork url of current track")
+            if let url = URL(string: r.out.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https",
+               let (data, _) = try? await URLSession.shared.data(from: url) { image = NSImage(data: data) }
+        } else {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("karb-artwork-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: file) }
+            let r = await Shell.appleScript("""
+            tell application id "\(p.rawValue)" to set raw to raw data of artwork 1 of current track
+            set f to open for access POSIX file "\(file.path)" with write permission
+            write raw to f
+            close access f
+            """)
+            if r.ok { image = NSImage(contentsOf: file) }
+        }
+        if image == nil, Prefs.shared.d.onlineCovers { image = await CoverLookup.image(p, t) }
+        guard track?.id == t.id else { return }
+        if let image { if covers.count > 30 { covers.removeAll() }; covers[t.id] = image } else {
+            artworkFor = ""
+            // The network may be down for a moment, for example right after waking up.
+            if attempt < 3, Prefs.shared.d.onlineCovers, CoverLookup.request(p, t) != nil {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(4))
+                    if let self, self.track?.id == t.id, self.artworkFor.isEmpty { await self.loadArtwork(p, t, attempt: attempt + 1) }
+                }
+            }
+            image = NSWorkspace.shared.urlForApplication(withBundleIdentifier: p.rawValue).map { NSWorkspace.shared.icon(forFile: $0.path) }
+        }
+        artwork = image
+        if let image { tint = Self.averageColor(image) }
+    }
+
+    private func command(_ s: String) {
+        guard let p = player ?? Player.allCases.first(where: \.isRunning) else { return }
+        Prefs.shared.d.mediaConnected = true
+        Task {
+            let r = await Shell.appleScript("tell application id \"\(p.rawValue)\" to \(s)")
+            if !r.ok, r.err.contains("-1743") {
+                error = tr("Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.", p.name)
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+            await refresh()
+        }
+    }
+
+    func playPause() { if viaSystem { SystemNowPlaying.shared.send(.toggle) } else { command("playpause") } }
+    func next() { if viaSystem { SystemNowPlaying.shared.send(.next) } else { command("next track") } }
+    func previous() { if viaSystem { SystemNowPlaying.shared.send(.previous) } else { command("previous track") } }
+    func seek(_ s: Double) {
+        setPosition(s)
+        if viaSystem { SystemNowPlaying.shared.seek(s); return }
+        command("set player position to \(Int(s))")
+    }
+    func toggleFavorite() {
+        guard player == .music else { return }
+        favorite.toggle()
+        command("set favorited of current track to \(favorite)")
+    }
+    func openPlayer() {
+        guard let id = external ?? player?.rawValue, let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return }
+        NSWorkspace.shared.openApplication(at: url, configuration: .init())
+    }
+
+    static func averageColor(_ image: NSImage) -> Color {
+        var px = [UInt8](repeating: 0, count: 4)
+        // A small copy first: scaling straight to one pixel would skip most of the picture.
+        let n = 24
+        var small = [UInt8](repeating: 0, count: n * n * 4)
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              small.withUnsafeMutableBytes({ b -> Bool in
+                  guard let c = CGContext(data: b.baseAddress, width: n, height: n, bitsPerComponent: 8, bytesPerRow: n * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return false }
+                  c.interpolationQuality = .medium
+                  c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
+                  return true
+              }) else { return .gray }
+        // Divide by the alpha sum, so the clear corners of an app icon do not darken the result.
+        var sum = [0, 0, 0, 0]
+        for i in small.indices { sum[i % 4] += Int(small[i]) }
+        guard sum[3] > 0 else { return .gray }
+        for i in 0..<3 { px[i] = UInt8(min(255, sum[i] * 255 / sum[3])) }
+        let c = NSColor(srgbRed: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+        // Lift dark covers so the tint stays visible on black.
+        return Color(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.3, 0.85), brightness: max(c.brightnessComponent, 0.65))
+    }
+
+    func loadDemo() {
+        player = .spotify
+        track = Track(title: "Midnight Harbor", artist: "The Demo Band", album: "Notch Sessions", duration: 214, id: "demo")
+        basePosition = 83
+        playing = false
+        tint = Color(hex: "#7C6CF2")
+    }
+}
+
+struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let text: String }
+
+/// Lyrics from LRCLIB, a free community database. Only requested while the user has lyrics turned on.
+@MainActor final class LyricsService: ObservableObject {
+    static let shared = LyricsService()
+    @Published var lines: [LyricLine] = []
+    @Published var synced = false
+    @Published var loading = false
+    private var loadedFor = ""
+
+    func trackChanged(_ t: Track, automatic: Bool = true) {
+        lines = []
+        loadedFor = ""
+        if automatic, Prefs.shared.d.showLyrics { load(t) }
+    }
+
+    func load(_ t: Track) {
+        guard loadedFor != t.id, !Demo.active else { return }
+        loadedFor = t.id
+        loading = true
+        Task {
+            defer { if loadedFor == t.id { loading = false } }
+            var c = URLComponents(string: "https://lrclib.net/api/get")!
+            c.queryItems = [.init(name: "track_name", value: t.title), .init(name: "artist_name", value: t.artist),
+                            .init(name: "album_name", value: t.album), .init(name: "duration", value: String(Int(t.duration)))]
+            guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url),
+                  (resp as? HTTPURLResponse)?.statusCode == 200,
+                  let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], loadedFor == t.id else { return }
+            if let s = j["syncedLyrics"] as? String, !s.isEmpty {
+                lines = Self.parse(s)
+                synced = true
+            } else if let p = j["plainLyrics"] as? String {
+                lines = p.components(separatedBy: "\n").enumerated().map { LyricLine(id: $0.offset, time: 0, text: $0.element) }
+                synced = false
+            }
+        }
+    }
+
+    static func parse(_ lrc: String) -> [LyricLine] {
+        var out: [(Double, String)] = []
+        for raw in lrc.components(separatedBy: "\n") {
+            guard raw.hasPrefix("["), let end = raw.firstIndex(of: "]") else { continue }
+            let stamp = raw[raw.index(after: raw.startIndex)..<end].split(separator: ":")
+            guard stamp.count == 2, let m = Double(stamp[0]), let s = Double(stamp[1]) else { continue }
+            out.append((m * 60 + s, raw[raw.index(after: end)...].trimmingCharacters(in: .whitespaces)))
+        }
+        return out.sorted { $0.0 < $1.0 }.enumerated().map { LyricLine(id: $0.offset, time: $0.element.0, text: $0.element.1) }
+    }
+
+    func index(at time: Double) -> Int? { synced ? lines.lastIndex { $0.time <= time + 0.2 } : nil }
+}
+
+/// Finds covers without any permission. Each request goes only to the company whose player is in use:
+/// Spotify gets the track's id, Apple gets the title and artist.
+enum CoverLookup {
+    static func request(_ p: Player, _ t: Track) -> URL? {
+        var c: URLComponents
+        if p == .spotify {
+            guard t.id.hasPrefix("spotify:track:") else { return nil }
+            c = URLComponents(string: "https://open.spotify.com/oembed")!
+            c.queryItems = [.init(name: "url", value: t.id)]
+        } else {
+            c = URLComponents(string: "https://itunes.apple.com/search")!
+            c.queryItems = [.init(name: "term", value: "\(t.title) \(t.artist)"), .init(name: "entity", value: "song"), .init(name: "limit", value: "10"),
+                            .init(name: "country", value: Locale.current.region?.identifier ?? "US")]
+        }
+        return c.url
+    }
+
+    static func cover(_ p: Player, _ t: Track, in d: Data) -> URL? {
+        guard let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return nil }
+        var s: String?
+        if p == .spotify { s = j["thumbnail_url"] as? String } else {
+            func norm(_ v: Any?) -> String { (v as? String ?? "").folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil) }
+            let hits = (j["results"] as? [[String: Any]] ?? []).filter { norm($0["trackName"]) == norm(t.title) && norm($0["artistName"]) == norm(t.artist) }
+            let best = hits.first { norm($0["collectionName"]) == norm(t.album) } ?? hits.first
+            s = (best?["artworkUrl100"] as? String)?.replacingOccurrences(of: "100x100", with: "300x300")
+        }
+        guard let u = s.flatMap(URL.init), u.scheme == "https" else { return nil }
+        return u
+    }
+
+    static func image(_ p: Player, _ t: Track) async -> NSImage? {
+        guard let u = request(p, t), let (d, _) = try? await URLSession.shared.data(from: u), let c = cover(p, t, in: d),
+              let (i, _) = try? await URLSession.shared.data(from: c) else { return nil }
+        return NSImage(data: i)
+    }
+}
+
+/// Spotify tells the id of a track only when it starts, pauses or resumes. Remembering the latest ones means a
+/// song that was already playing when Karb started still gets its cover.
+enum KnownTracks {
+    private static let key = "spotifyTracks"
+    static func remember(_ t: Track, in d: UserDefaults = .standard) {
+        guard t.id.hasPrefix("spotify:track:") else { return }
+        var l = (d.array(forKey: key) as? [[String]] ?? []).filter { $0.count == 3 && $0[0] != t.id }
+        l.insert([t.id, t.title, t.artist], at: 0)
+        d.set(Array(l.prefix(20)), forKey: key)
+    }
+    static func id(_ title: String, _ artist: String, in d: UserDefaults = .standard) -> String? {
+        (d.array(forKey: key) as? [[String]] ?? []).first { $0.count == 3 && $0[1] == title && $0[2] == artist }?[0]
+    }
+}
