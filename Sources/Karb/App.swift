@@ -15,6 +15,8 @@ import SwiftUI
 @main enum Main {
     @MainActor static func main() {
         if CommandLine.arguments.dropFirst().first == PermissionHook.flag { PermissionHook.main() }
+        // Icons have no labels, so their names should come quickly; macOS waits 1.5 s. In milliseconds.
+        UserDefaults.standard.register(defaults: ["NSInitialToolTipDelay": 250])
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
