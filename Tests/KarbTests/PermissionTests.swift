@@ -15,8 +15,13 @@ private func behavior(_ d: Data?) -> String? {
     let h = j?["hookSpecificOutput"] as? [String: Any]
     return h?["hookEventName"] as? String == "PermissionRequest" ? (h?["decision"] as? [String: Any])?["behavior"] as? String : nil
 }
+/// The hook waits for an answer by blocking its thread. In a test that must be a thread of its own: Swift's shared pool
+/// has only as many threads as the machine has cores, and a few waiting hooks would stop every other task.
+private func asked(_ d: Data, _ path: String) -> Task<Data?, Never> {
+    Task { await withCheckedContinuation { c in Thread.detachNewThread { c.resume(returning: PermissionHook.decide(d, path: path)) } } }
+}
 @MainActor private func until(_ ok: () -> Bool) async -> Bool {
-    for _ in 0..<150 { if ok() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+    for _ in 0..<500 { if ok() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
     return false
 }
 
@@ -28,9 +33,9 @@ private func behavior(_ d: Data?) -> String? {
     let mode = try FileManager.default.attributesOfItem(atPath: f.path)[.posixPermissions] as? Int
     #expect(mode == 0o600)
 
-    let one = Task.detached { PermissionHook.decide(question("Bash", "one"), path: f.path) }
+    let one = asked(question("Bash", "one"), f.path)
     try #require(await until { c.pending.count == 1 })
-    let two = Task.detached { PermissionHook.decide(question("Bash", "two"), path: f.path) }
+    let two = asked(question("Bash", "two"), f.path)
     try #require(await until { c.pending.count == 2 })
     #expect(c.pending[0].fields.map(\.name) == ["command", "run_in_background", "description"])
     let second = c.pending[1].id
@@ -43,13 +48,13 @@ private func behavior(_ d: Data?) -> String? {
     #expect(await behavior(one.value) == "allow")
     #expect(c.pending.isEmpty)
 
-    let back = Task.detached { PermissionHook.decide(question(), path: f.path) }
+    let back = asked(question(), f.path)
     try #require(await until { c.pending.count == 1 })
     c.answer(c.pending[0].id, .pass)
     #expect(await back.value == nil)
 
     // Quitting with an open question hands it back.
-    let open = Task.detached { PermissionHook.decide(question(), path: f.path) }
+    let open = asked(question(), f.path)
     try #require(await until { c.pending.count == 1 })
     c.stop()
     #expect(await open.value == nil)
@@ -63,9 +68,9 @@ private func behavior(_ d: Data?) -> String? {
     c.canShow = { false }
     c.start(path: f.path)
     defer { c.stop() }
-    #expect(await Task.detached { PermissionHook.decide(question(), path: f.path) }.value == nil)
+    #expect(await asked(question(), f.path).value == nil)
     for d in [question("AskUserQuestion"), question("ExitPlanMode"), Data("junk".utf8), Data()] {
-        #expect(await Task.detached { PermissionHook.decide(d, path: f.path) }.value == nil)
+        #expect(await asked(d, f.path).value == nil)
     }
     #expect(c.pending.isEmpty)
 }

@@ -125,20 +125,23 @@ private func hue(_ c: LinearColor) -> Double { NSColor(c.color(brightness: 0.5))
     for i in 0..<100 { let k = i < 50 ? 1.0 : 0; #expect(off.feed(90 * k, 81 * k, 24 * k, at: Double(i) / 10) == nil) }
 }
 
-@MainActor @Test func frameModesKeepTheirPromises() {
-    let s = AmbientColorService.shared, before = Prefs.shared.d
-    defer { Prefs.shared.d = before; s.apply(.off) }
-    Prefs.shared.d.frameMode = .live
-    s.show(LinearColor(r: 1, g: 0.1, b: 0.3))
-    let saved = Prefs.shared.d.frameColor
-    #expect(s.color != nil && !saved.isEmpty)
-    // All black hides the colour but does not forget it.
-    Prefs.shared.d.frameMode = .off; s.apply(.off)
-    #expect(s.color == nil && Prefs.shared.d.frameColor == saved)
-    Prefs.shared.d.frameMode = .saved; s.apply(.saved)
-    #expect(s.color?.hexString == saved)
-    s.pick(Color(hex: "#6B1F36"))
-    #expect(Prefs.shared.d.frameColor == "#6B1F36" && s.color?.hexString == "#6B1F36")
-    s.clear()
-    #expect(s.color == nil && Prefs.shared.d.frameColor.isEmpty)
+/// Changes the shared settings, so it takes turns with the other tests that do.
+extension NotchBehaviour {
+    @Test func frameModesKeepTheirPromises() {
+        let s = AmbientColorService.shared, before = Prefs.shared.d
+        defer { Prefs.shared.d = before; s.apply(.off) }
+        Prefs.shared.d.frameMode = .live
+        s.show(LinearColor(r: 1, g: 0.1, b: 0.3))
+        let saved = Prefs.shared.d.frameColor
+        #expect(s.color != nil && !saved.isEmpty)
+        // All black hides the colour but does not forget it.
+        Prefs.shared.d.frameMode = .off; s.apply(.off)
+        #expect(s.color == nil && Prefs.shared.d.frameColor == saved)
+        Prefs.shared.d.frameMode = .saved; s.apply(.saved)
+        #expect(s.color?.hexString == saved)
+        s.pick(Color(hex: "#6B1F36"))
+        #expect(Prefs.shared.d.frameColor == "#6B1F36" && s.color?.hexString == "#6B1F36")
+        s.clear()
+        #expect(s.color == nil && Prefs.shared.d.frameColor.isEmpty)
+    }
 }

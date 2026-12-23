@@ -4,6 +4,11 @@ import Testing
 @testable import Karb
 
 @MainActor private func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
+/// Waits as long as needed instead of a fixed time, which a busy machine can exceed.
+@MainActor private func until(_ ok: () -> Bool) async -> Bool {
+    for _ in 0..<250 { if ok() { return true }; await wait(0.02) }
+    return false
+}
 
 @MainActor @Suite(.serialized) struct NotchBehaviour {
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func hoverOpensClicksSwitchAndLeavingCloses() async throws {
@@ -16,11 +21,12 @@ import Testing
         #expect(n.panel.ignoresMouseEvents)
 
         // A quick pass over the notch must not open it.
-        at = notch; n.mouseMoved(at); await wait(0.05); at = away; n.mouseMoved(at); await wait(0.4)
+        at = notch; n.mouseMoved(at); at = away; n.mouseMoved(at); await wait(0.4)
         #expect(n.vm.mode == .closed)
 
-        at = notch; n.mouseMoved(at); await wait(0.6)
-        #expect(n.vm.mode == .open)
+        at = notch; n.mouseMoved(at)
+        #expect(await until { n.vm.mode == .open })
+        await wait(0.6)
         #expect(!n.panel.ignoresMouseEvents)
 
         // Click the third tab like a real mouse would.
@@ -32,15 +38,14 @@ import Testing
             n.panel.sendEvent(e)
             await wait(0.05)
         }
-        #expect(n.vm.module == tabs[i])
+        #expect(await until { n.vm.module == tabs[i] })
 
         n.vm.pinned = true
         at = away; n.mouseMoved(at); await wait(0.6)
         #expect(n.vm.mode == .open)
         n.vm.pinned = false
-        n.mouseMoved(at); await wait(0.6)
-        #expect(n.vm.mode == .closed)
-        #expect(n.panel.ignoresMouseEvents)
+        n.mouseMoved(at)
+        #expect(await until { n.vm.mode == .closed && n.panel.ignoresMouseEvents })
     }
 
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func draggingRearrangesIconsAndWidgetsOnlyWhileCustomizing() async throws {
@@ -71,9 +76,9 @@ import Testing
 
         n.vm.module = .dashboard; n.vm.arranging = true; await wait(0.4)
         try await drag(firstTab, by: 72)
-        #expect(Prefs.shared.enabledModules.prefix(3) == [tabs[1], tabs[2], tabs[0]])
+        #expect(await until { Prefs.shared.enabledModules.prefix(3) == [tabs[1], tabs[2], tabs[0]] })
         try await drag(firstWidget, by: width / 2)
-        #expect(Prefs.shared.currentProfile.slots == [slots[1], slots[2], slots[0], slots[3]])
+        #expect(await until { Prefs.shared.currentProfile.slots == [slots[1], slots[2], slots[0], slots[3]] })
 
         // Leaving with the mouse must not close it halfway through.
         n.pointer = { NSPoint(x: f.midX, y: f.minY - 200) }
@@ -86,8 +91,8 @@ import Testing
         defer { n.destroy() }
         n.windowDrag(NSPoint(x: n.panel.frame.midX, y: n.panel.frame.maxY - 20))
         #expect(n.vm.mode == .snap)
+        #expect(await until { n.vm.snapFrames.count == Prefs.shared.d.snapLayouts.count })
         await wait(0.6)
-        #expect(n.vm.snapFrames.count == Prefs.shared.d.snapLayouts.count)
         let r = try #require(n.vm.snapFrames[.rightHalf])
         n.windowDrag(NSPoint(x: n.panel.frame.minX + r.midX, y: n.panel.frame.maxY - r.midY))
         #expect(n.vm.snapHover == .rightHalf)

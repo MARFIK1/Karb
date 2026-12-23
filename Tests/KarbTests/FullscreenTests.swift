@@ -44,7 +44,7 @@ extension NotchBehaviour {
         #expect(!n.hidden)
         now?.video = true; m.checkFullscreen()
         #expect(n.hidden && n.panel.ignoresMouseEvents)
-        try? await Task.sleep(for: .seconds(0.5))
+        for _ in 0..<250 where n.panel.isVisible { try? await Task.sleep(for: .milliseconds(20)) }
         #expect(!n.panel.isVisible)
         // Pausing the film does not bring it back, the shortcut does, and it stays.
         now?.video = false; m.checkFullscreen()
