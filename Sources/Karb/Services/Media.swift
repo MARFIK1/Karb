@@ -38,7 +38,7 @@ enum Player: String, CaseIterable {
     private var covers: [String: NSImage] = [:]
     var onTrackChange: (() -> Void)?
     private var webToggle: AnyCancellable?
-    var askBrowser: (String, String) async -> YouTubeMusic.Answer = YouTubeMusic.check
+    var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { await YouTubeMusic.check($0, trusted: $1) }
     private var latest: NowPlayingReport?
     /// What the browser said about the title that plays there now.
     private var judged: (id: String, ok: Bool)?
@@ -114,10 +114,11 @@ enum Player: String, CaseIterable {
     private func ask(_ id: String) {
         guard asking?.id != id, let r = latest else { return }
         asking?.task.cancel()
+        let trusted = judged?.ok == true
         asking = (id, Task { [weak self] in
-            for wait in [0.0, 1, 3] {
+            for wait in [0.0, 1, 3, 6] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                guard !Task.isCancelled, let a = await self?.askBrowser(r.bundle, r.title), !Task.isCancelled, let self else { return }
+                guard !Task.isCancelled, let a = await self?.askBrowser(r, trusted), !Task.isCancelled, let self else { return }
                 self.judged = (id, a == .yes)
                 self.handle(self.latest)
                 if a == .notAllowed {

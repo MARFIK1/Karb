@@ -102,7 +102,7 @@ extension NotchBehaviour {
         let before = Prefs.shared.d, m = MediaService()
         defer { Prefs.shared.d = before }
         var asked: [String] = []
-        m.askBrowser = { _, title in asked.append(title); return title == "Song" ? .yes : .no }
+        m.askBrowser = { r, _ in asked.append(r.title); return r.title == "Song" ? .yes : .no }
 
         // Off at first: browsers are not even asked.
         Prefs.shared.d.youtubeMusic = false
@@ -140,12 +140,34 @@ extension NotchBehaviour {
     }
 }
 
-@Test func youTubeMusicTabsAreRecognised() {
-    let tabs = "YouTube Music\nNever Gonna Give You Up | YouTube Music\n\n"
-    #expect(YouTubeMusic.plays("Never Gonna  Give You Up ", tabs: tabs))
-    #expect(!YouTubeMusic.plays("Some ad", tabs: tabs) && !YouTubeMusic.plays("Give You Up", tabs: tabs) && !YouTubeMusic.plays("", tabs: tabs))
-    #expect(YouTubeMusic.script("com.brave.Browser")?.contains("title of t") == true && YouTubeMusic.script("com.apple.Safari")?.contains("name of t") == true)
-    #expect(YouTubeMusic.script("org.mozilla.firefox") == nil)
+@Test func youTubeMusicTabsAreRecognised() async {
+    typealias Y = YouTubeMusic
+    let watch = "https://music.youtube.com/watch?v=dQAsaY0pKhI&list=x", home = "https://music.youtube.com/"
+    func plays(_ title: String, _ tabs: [(String, String)], by artist: String = "A", others: Int = 0, trusted: Bool = false, video: Y.Video? = Y.Video(title: "Kanye - Ghost Town (Live)", author: "Edits")) async -> Bool {
+        await Y.plays(title, artist, in: Y.Tabs(music: tabs.map { (url: $0.0, title: $0.1) }, others: others), trusted: trusted) { $0 == "dQAsaY0pKhI" ? video : nil }
+    }
+    // The tab has the title, or only its address tells the song.
+    #expect(await plays("Never Gonna  Give You Up ", [(home, "Never Gonna Give You Up | YouTube Music")]))
+    #expect(await plays("Ghost Town", [(watch, "YouTube Music")]))
+    #expect(await plays("Other name", [(watch, "YouTube Music")], by: "Edits"))
+    // Ads, streams and films, also with a YouTube Music tab open or trusted a moment ago.
+    #expect(await !plays("Some ad", [(watch, "YouTube Music")], by: "Shop", trusted: true))
+    #expect(await !plays("Stream", [(watch, "YouTube Music")], others: 1, trusted: true))
+    #expect(await !plays("Stream", []))
+    #expect(await !plays("Stream", [], trusted: true))
+    #expect(await !plays("", [(home, "YouTube Music")], trusted: true))
+    // Looking around while the music goes on.
+    #expect(await plays("Next song", [(home, "YouTube Music")], trusted: true))
+    #expect(await !plays("Next song", [(home, "YouTube Music")]))
+    #expect(await !plays("Stream", [(home, "YouTube Music")], others: 1, trusted: true))
+    // YouTube cannot be reached.
+    #expect(await plays("Song", [(watch, "YouTube Music")], video: nil))
+    #expect(await !plays("Song", [(watch, "YouTube Music")], others: 1, video: nil))
+
+    #expect(Y.parse("2\n\(watch)\nYouTube Music\n\(home)\nSong | YouTube Music\n\n") == Y.Tabs(music: [(watch, "YouTube Music"), (home, "Song | YouTube Music")], others: 2))
+    #expect(Y.parse("0\n\n").music.isEmpty && Y.parse("").others == 1)
+    #expect(Y.video(watch) == "dQAsaY0pKhI" && Y.video(home) == nil && Y.video("https://music.youtube.com/watch?v=a%26b%3Dc") == nil)
+    #expect(Y.script("com.brave.Browser")?.contains("title of t") == true && Y.script("com.apple.Safari")?.contains("name of t") == true && Y.script("org.mozilla.firefox") == nil)
 }
 
 extension NotchBehaviour {

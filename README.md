@@ -81,7 +81,7 @@ Everything is optional and asked for only when you turn a feature on.
 | Camera, Location | Mirror, local weather |
 
 Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. Karb contacts the network only for
-the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), code reviews,
+the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song), code reviews,
 and the translation server you choose.
 
 Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.

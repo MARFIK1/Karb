@@ -449,4 +449,4 @@
 "feels like %d°" = "feels like %d°";
 "free of %@ GB" = "free of %@ GB";
 "iCloud Drive is turned off." = "iCloud Drive is turned off.";
-"macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox." = "macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox.";
+"macOS will ask for permission. Karb sends YouTube the id of the song to learn its title. Does not work in Firefox." = "macOS will ask for permission. Karb sends YouTube the id of the song to learn its title. Does not work in Firefox.";

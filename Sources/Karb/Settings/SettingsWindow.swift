@@ -117,7 +117,7 @@ struct PaneView: View {
             Toggle(tr("Music"), isOn: $prefs.d.liveMedia)
             Toggle(isOn: $prefs.d.youtubeMusic) {
                 Text(tr("YouTube Music in the browser"))
-                Text(tr("macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox."))
+                Text(tr("macOS will ask for permission. Karb sends YouTube the id of the song to learn its title. Does not work in Firefox."))
             }
             Toggle(tr("Show the title when the track changes"), isOn: $prefs.d.hudTrackChange)
             Toggle(tr("Music on the lock screen"), isOn: $prefs.d.lockMusic)
