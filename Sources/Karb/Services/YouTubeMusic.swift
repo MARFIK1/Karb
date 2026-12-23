@@ -1,10 +1,11 @@
-import Foundation
+import AppKit
 
 /// Tells YouTube Music from everything else that plays in a browser. What macOS reports looks the same for a song, a
 /// film or a live stream, so the browser is asked for its music.youtube.com tabs. Of other tabs it only tells how many
 /// have the title that is playing.
 enum YouTubeMusic {
-    enum Answer { case yes, no, notAllowed }
+    /// `yes` comes with the id of the video when the tab tells it.
+    enum Answer: Equatable { case yes(String?), no, notAllowed }
     struct Tabs: Equatable { var music: [(url: String, title: String)]; var others: Int
         static func == (a: Tabs, b: Tabs) -> Bool { a.others == b.others && a.music.elementsEqual(b.music) { $0 == $1 } }
     }
@@ -50,20 +51,20 @@ enum YouTubeMusic {
     }
 
     /// `trusted` means the song before this one came from YouTube Music.
-    static func plays(_ title: String, _ artist: String, in tabs: Tabs, trusted: Bool, look: (String) async -> Video?) async -> Bool {
+    static func plays(_ title: String, _ artist: String, in tabs: Tabs, trusted: Bool, look: (String) async -> Video?) async -> Answer {
         let t = tidy(title)
-        guard !t.isEmpty else { return false }
+        guard !t.isEmpty else { return .no }
         // Some songs are named in the tab, which is then called "Song | YouTube Music".
-        if tabs.music.contains(where: { tidy($0.title) == tidy("\(t) | YouTube Music") }) { return true }
+        if let tab = tabs.music.first(where: { tidy($0.title) == tidy("\(t) | YouTube Music") }) { return .yes(video(tab.url)) }
         // For others the address tells which song it is. During ads the two differ.
         var unknown = false
         for tab in tabs.music {
             guard let id = video(tab.url) else { unknown = unknown || trusted; continue }
             guard let v = await look(id) else { unknown = true; continue }
-            if tidy(v.title).contains(t) || (!artist.isEmpty && tidy(v.author) == tidy(artist)) { return true }
+            if tidy(v.title).contains(t) || (!artist.isEmpty && tidy(v.author) == tidy(artist)) { return .yes(id) }
         }
         // The address says nothing while the user looks around in YouTube Music. Then the song counts unless another tab has its title.
-        return unknown && tabs.others == 0
+        return unknown && tabs.others == 0 ? .yes(nil) : .no
     }
 
     /// The first call shows the macOS automation prompt, so it only runs once the user has turned this on.
@@ -73,7 +74,7 @@ enum YouTubeMusic {
         let start = String(r.title.trimmingCharacters(in: .whitespacesAndNewlines).prefix(20))
         let o = await Shell.run("/usr/bin/osascript", ["-e", s, "--", start])
         guard o.ok else { return o.err.contains("-1743") ? .notAllowed : .no }
-        return await plays(r.title, r.artist, in: parse(o.out), trusted: trusted, look: look) ? .yes : .no
+        return await plays(r.title, r.artist, in: parse(o.out), trusted: trusted, look: look)
     }
 
     @MainActor private static var known: [String: Video] = [:]
@@ -86,6 +87,24 @@ enum YouTubeMusic {
         if known.count > 100 { known.removeAll() }
         known[id] = v
         return v
+    }
+    /// The video's preview picture. The sharp one is missing for some videos.
+    static func cover(_ id: String) async -> NSImage? {
+        for name in ["maxresdefault", "hqdefault"] {
+            guard let u = URL(string: "https://i.ytimg.com/vi/\(id)/\(name).jpg"), let (d, r) = try? await URLSession.shared.data(for: URLRequest(url: u, timeoutInterval: 8)),
+                  (r as? HTTPURLResponse)?.statusCode == 200, let i = NSBitmapImageRep(data: d)?.cgImage, let s = square(i) else { continue }
+            return s
+        }
+        return nil
+    }
+    /// Cuts out the middle, without the black bars above and below, and keeps it small.
+    static func square(_ i: CGImage, side: Int = 300) -> NSImage? {
+        let n = min(i.width, i.height, i.width * 9 / 16)
+        guard n > 0, let cut = i.cropping(to: CGRect(x: (i.width - n) / 2, y: (i.height - n) / 2, width: n, height: n)), let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let c = CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        c.interpolationQuality = .high
+        c.draw(cut, in: CGRect(x: 0, y: 0, width: side, height: side))
+        return c.makeImage().map { NSImage(cgImage: $0, size: NSSize(width: side, height: side)) }
     }
     static func parseVideo(_ d: Data) -> Video? {
         guard let j = try? JSONSerialization.jsonObject(with: d) as? [String: Any], let t = j["title"] as? String else { return nil }

@@ -47,7 +47,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 | Area | Features |
 | --- | --- |
 | Dashboard | One to five widgets per profile, profiles that switch by time of day, launcher, Shortcuts, quick toggles, sleep timer, mirror |
-| Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, synced lyrics from LRCLIB; covers for Spotify and Apple Music; a music card on the lock screen |
+| Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
 | Translation | With Apple, Ollama or OpenAI |
@@ -60,7 +60,6 @@ Every module can be hidden or dragged to another place, and most open in their o
 
 ## Not there yet
 
-- Covers for YouTube Music (the browser's icon is shown instead)
 - Other music services
 - Cursor sessions
 - Bitbucket and Jira

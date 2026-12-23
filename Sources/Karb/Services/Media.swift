@@ -41,7 +41,8 @@ enum Player: String, CaseIterable {
     var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { await YouTubeMusic.check($0, trusted: $1) }
     private var latest: NowPlayingReport?
     /// What the browser said about the title that plays there now.
-    private var judged: (id: String, ok: Bool)?
+    private var judged: (id: String, ok: Bool, video: String?)?
+    var loadCover: (String) async -> NSImage? = YouTubeMusic.cover
     private var asking: (id: String, task: Task<Void, Never>)?
     /// Set while macOS itself lists Spotify or Apple Music as what is playing.
     @Published private(set) var systemPlayer: Player?
@@ -92,10 +93,10 @@ enum Player: String, CaseIterable {
         let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: id)
         let changed = track?.id != t.id
         if external != r.bundle || changed {
-            let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundle)
-            artwork = url.map { NSWorkspace.shared.icon(forFile: $0.path) }
-            tint = artwork.map(Self.averageColor) ?? .gray
+            artwork = nil
+            tint = Color(hex: "#FF4E45")
             artworkFor = t.id
+            if let v = judged?.video, Prefs.shared.d.onlineCovers { loadWebCover(v, t.id) }
         }
         player = nil
         external = r.bundle
@@ -110,6 +111,17 @@ enum Player: String, CaseIterable {
         }
     }
 
+    private func loadWebCover(_ video: String, _ track: String) {
+        func show(_ i: NSImage) { artwork = i; tint = Self.averageColor(i) }
+        if let known = covers[video] { show(known); return }
+        Task {
+            guard let i = await loadCover(video) else { return }
+            if covers.count > 30 { covers.removeAll() }
+            covers[video] = i
+            if artworkFor == track { show(i) }
+        }
+    }
+
     /// Until the browser answers, everything stays as it was. The tab may get its new title a moment after the song starts.
     private func ask(_ id: String) {
         guard asking?.id != id, let r = latest else { return }
@@ -119,7 +131,7 @@ enum Player: String, CaseIterable {
             for wait in [0.0, 1, 3, 6] {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
                 guard !Task.isCancelled, let a = await self?.askBrowser(r, trusted), !Task.isCancelled, let self else { return }
-                self.judged = (id, a == .yes)
+                if case let .yes(video) = a { self.judged = (id, true, video) } else { self.judged = (id, false, nil) }
                 self.handle(self.latest)
                 if a == .notAllowed {
                     let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundle)?.deletingPathExtension().lastPathComponent ?? r.bundle

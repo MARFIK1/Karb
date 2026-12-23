@@ -17,7 +17,7 @@ import Testing
     let m = MediaService(), s = SystemNowPlaying.shared, before = Prefs.shared.d
     defer { Prefs.shared.d = before }
     Prefs.shared.d.youtubeMusic = true
-    m.askBrowser = { _, _ in .yes }
+    m.askBrowser = { _, _ in .yes(nil) }
     s.onReport = { m.handle($0) }
     s.start()
     defer { s.stop() }
@@ -76,7 +76,7 @@ extension NotchBehaviour {
         let before = Prefs.shared.d, m = MediaService()
         defer { Prefs.shared.d = before }
         Prefs.shared.d.youtubeMusic = true
-        m.askBrowser = { _, _ in .yes }
+        m.askBrowser = { _, _ in .yes(nil) }
         func spotify(_ state: String) { m.apply(.spotify, state: state, track: Track(title: "S", artist: "", album: "", duration: 9, id: "s"), position: 0) }
 
         m.handle(web("Song"))
@@ -102,7 +102,7 @@ extension NotchBehaviour {
         let before = Prefs.shared.d, m = MediaService()
         defer { Prefs.shared.d = before }
         var asked: [String] = []
-        m.askBrowser = { r, _ in asked.append(r.title); return r.title == "Song" ? .yes : .no }
+        m.askBrowser = { r, _ in asked.append(r.title); return r.title == "Song" ? .yes(nil) : .no }
 
         // Off at first: browsers are not even asked.
         Prefs.shared.d.youtubeMusic = false
@@ -128,7 +128,7 @@ extension NotchBehaviour {
 
         // The tab may be named a moment later than the song starts.
         var named = false
-        m.askBrowser = { _, _ in defer { named = true }; return named ? .yes : .no }
+        m.askBrowser = { _, _ in defer { named = true }; return named ? .yes(nil) : .no }
         m.handle(web("Late"))
         #expect(await soon { m.track?.title == "Late" })
 
@@ -140,11 +140,58 @@ extension NotchBehaviour {
     }
 }
 
+extension NotchBehaviour {
+    @Test func youTubeMusicSongsGetTheirCover() async {
+        let before = Prefs.shared.d, m = MediaService()
+        defer { Prefs.shared.d = before }
+        Prefs.shared.d.youtubeMusic = true
+        Prefs.shared.d.onlineCovers = true
+        let a = NSImage(size: NSSize(width: 1, height: 1)), b = NSImage(size: NSSize(width: 2, height: 2))
+        var loaded: [String] = []
+        m.askBrowser = { r, _ in .yes(r.title == "Unknown" ? nil : r.title) }
+        m.loadCover = { id in
+            loaded.append(id)
+            if id == "Slow" { try? await Task.sleep(for: .milliseconds(200)); return b }
+            return a
+        }
+        m.handle(web("One"))
+        #expect(await soon { m.artwork === a })
+        // A cover that comes late does not land on the next song, and no song keeps the previous cover.
+        m.handle(web("Slow"))
+        #expect(await soon { loaded.last == "Slow" })
+        #expect(m.track?.title == "Slow" && m.artwork == nil)
+        m.handle(web("Unknown"))
+        #expect(await soon { m.track?.title == "Unknown" })
+        try? await Task.sleep(for: .milliseconds(300))
+        #expect(m.artwork == nil)
+        // Known covers are not loaded again.
+        m.handle(web("One"))
+        #expect(await soon { m.artwork === a })
+        #expect(loaded == ["One", "Slow"])
+        // Nothing is loaded when covers are turned off.
+        Prefs.shared.d.onlineCovers = false
+        m.handle(web("Two"))
+        #expect(await soon { m.track?.title == "Two" })
+        #expect(m.artwork == nil && loaded.count == 2)
+    }
+}
+
+@Test func coversAreCutToASquareWithoutBars() throws {
+    // White picture with black bars, as in YouTube's 4:3 previews.
+    let c = try #require(CGContext(data: nil, width: 480, height: 360, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    c.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+    c.fill(CGRect(x: 0, y: 45, width: 480, height: 270))
+    let picture = try #require(c.makeImage()), i = try #require(YouTubeMusic.square(picture))
+    #expect(i.size == NSSize(width: 300, height: 300))
+    let r = NSBitmapImageRep(cgImage: try #require(i.cgImage(forProposedRect: nil, context: nil, hints: nil)))
+    for y in [2, 150, 297] { #expect((r.colorAt(x: 150, y: y)?.redComponent ?? 0) > 0.95) }
+}
+
 @Test func youTubeMusicTabsAreRecognised() async {
     typealias Y = YouTubeMusic
     let watch = "https://music.youtube.com/watch?v=dQAsaY0pKhI&list=x", home = "https://music.youtube.com/"
     func plays(_ title: String, _ tabs: [(String, String)], by artist: String = "A", others: Int = 0, trusted: Bool = false, video: Y.Video? = Y.Video(title: "Kanye - Ghost Town (Live)", author: "Edits")) async -> Bool {
-        await Y.plays(title, artist, in: Y.Tabs(music: tabs.map { (url: $0.0, title: $0.1) }, others: others), trusted: trusted) { $0 == "dQAsaY0pKhI" ? video : nil }
+        await Y.plays(title, artist, in: Y.Tabs(music: tabs.map { (url: $0.0, title: $0.1) }, others: others), trusted: trusted) { $0 == "dQAsaY0pKhI" ? video : nil } != .no
     }
     // The tab has the title, or only its address tells the song.
     #expect(await plays("Never Gonna  Give You Up ", [(home, "Never Gonna Give You Up | YouTube Music")]))

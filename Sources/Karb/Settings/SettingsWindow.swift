@@ -121,7 +121,7 @@ struct PaneView: View {
             }
             Toggle(tr("Show the title when the track changes"), isOn: $prefs.d.hudTrackChange)
             Toggle(tr("Music on the lock screen"), isOn: $prefs.d.lockMusic)
-            Toggle(tr("Look up covers for Spotify and Apple Music"), isOn: $prefs.d.onlineCovers)
+            Toggle(tr("Look up covers online"), isOn: $prefs.d.onlineCovers)
             Toggle(tr("Pomodoro timer"), isOn: $prefs.d.livePomodoro)
             Toggle(tr("Upcoming event"), isOn: $prefs.d.liveCalendar)
             Stepper(tr("Show events %d min ahead", prefs.d.liveCalendarMinutes), value: $prefs.d.liveCalendarMinutes, in: 5...180, step: 5)
