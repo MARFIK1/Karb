@@ -93,7 +93,7 @@ struct CollapsedView: View {
 
     var body: some View {
         if let item = live.current, let layout = item.layout {
-            IslandView(layout: layout, notch: vm.notch).id(item.id).transition(.opacity)
+            IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth).id(item.id).transition(.opacity)
         } else if let item = live.current {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {

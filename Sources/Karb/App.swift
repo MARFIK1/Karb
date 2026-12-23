@@ -158,7 +158,7 @@ import SwiftUI
     }
 }
 
-/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|settings]`.
+/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|settings] [--screen 1470x179x32]`.
 /// The groups are independent, so they can run as parallel processes.
 @MainActor enum Snapshot {
     private static let ask = #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","session_id":"a","cwd":"/demo/karb","tool_input":{"command":"git push origin shelf-animations","description":"Push the branch","timeout":60000}}"#
@@ -167,7 +167,9 @@ import SwiftUI
         guard let screen = NSScreen.screens.first else { return }
         let args = CommandLine.arguments, only = args.firstIndex(of: "--only").flatMap { args.indices.contains($0 + 1) ? args[$0 + 1] : nil }
         func want(_ g: String) -> Bool { only == nil || only == g }
-        let vm = NotchVM(screen: screen)
+        // `--screen 1470x179x32` draws for another Mac: screen width, camera housing width and height.
+        let fake = args.firstIndex(of: "--screen").map { i in args.dropFirst(i + 1).first?.split(separator: "x").compactMap { Double($0) } ?? [] } ?? []
+        let vm = fake.count == 3 ? NotchVM(screen: screen, width: CGFloat(fake[0]), notch: CGSize(width: fake[1], height: fake[2])) : NotchVM(screen: screen)
         func shot(_ name: String, height: CGFloat) async { await save(NotchRootView(vm: vm).frame(width: 900, height: height).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 900, height: height), dir.appendingPathComponent(name + ".png")) }
         let lc = LiveCenter.shared
         if want("live") {

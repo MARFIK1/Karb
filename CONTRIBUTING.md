@@ -7,6 +7,8 @@ Thanks for helping. Issues and pull requests are welcome.
 3. Wrap every visible text in `tr("…")` and add it to both files in `Resources/*.lproj`.
 4. For a visual change, attach a picture. `build/Karb.app/Contents/MacOS/Karb --snapshot shots` renders every screen
    with sample data, so nothing of yours is in it.
+5. Check small screens too: `--snapshot shots --screen 1470x179x32` draws a 13 inch MacBook (screen width, then the
+   width and height of the camera housing, in points).
 
 Please keep these rules:
 

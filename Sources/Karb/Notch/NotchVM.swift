@@ -16,16 +16,22 @@ import SwiftUI
     var snapFrames: [SnapLayout: CGRect] = [:]
 
     let screen: NSScreen
+    let screenWidth: CGFloat
     let physical: Bool
     let notch: CGSize
 
     static let panelSize = CGSize(width: 1120, height: 440)
     static let tabBar: CGFloat = 38
 
-    init(screen: NSScreen) {
+    /// A made-up size stands in for the real screen in tests and pictures.
+    init(screen: NSScreen, width: CGFloat? = nil, notch fake: CGSize? = nil) {
         self.screen = screen
+        screenWidth = width ?? screen.frame.width
         module = Prefs.shared.d.defaultModule
-        if screen.safeAreaInsets.top > 0, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
+        if let fake {
+            physical = true
+            notch = fake
+        } else if screen.safeAreaInsets.top > 0, let l = screen.auxiliaryTopLeftArea, let r = screen.auxiliaryTopRightArea {
             physical = true
             notch = CGSize(width: r.minX - l.maxX, height: screen.safeAreaInsets.top)
         } else {
@@ -35,14 +41,14 @@ import SwiftUI
         }
     }
 
-    var openWidth: CGFloat { min(780 * Prefs.shared.d.widthScale, Self.panelSize.width - 60, screen.frame.width - 60) }
+    var openWidth: CGFloat { min(780 * Prefs.shared.d.widthScale, Self.panelSize.width - 60, screenWidth - 60) }
 
     var size: CGSize {
         switch mode {
         case .open: return CGSize(width: openWidth, height: max(notch.height, 34) + module.contentHeight + Self.tabBar + 10)
         case .drop:
             let rows = CGFloat((DropRunner.tiles.count + 6) / 7)
-            return CGSize(width: max(520, CGFloat(min(DropRunner.tiles.count, 7)) * 92 + 32), height: notch.height + max(1, rows) * 88 + 20)
+            return CGSize(width: min(max(520, CGFloat(min(DropRunner.tiles.count, 7)) * 92 + 32), screenWidth - 40), height: notch.height + max(1, rows) * 88 + 20)
         case .snap: return CGSize(width: 620, height: notch.height + (Prefs.shared.d.snapLayouts.count > 8 ? 142 : 78))
         case .closed:
             guard let l = LiveCenter.shared.current else {
@@ -50,7 +56,7 @@ import SwiftUI
                 let c: CGFloat = AmbientColorService.shared.color == nil ? 0 : 1
                 return CGSize(width: notch.width + max(c * 12, hovering ? 14 : 0), height: notch.height + max(c * 5, hovering ? 4 : 0))
             }
-            if let s = l.layout?.size(notch: notch) { return CGSize(width: s.width + (hovering ? 10 : 0), height: s.height + (hovering ? 3 : 0)) }
+            if let s = l.layout?.size(notch: notch, screen: screenWidth) { return CGSize(width: s.width + (hovering ? 10 : 0), height: s.height + (hovering ? 3 : 0)) }
             return CGSize(width: notch.width + l.wing * 2 + (hovering ? 10 : 0), height: notch.height + (l.below == nil ? 0 : 24) + (hovering ? 3 : 0))
         }
     }

@@ -6,6 +6,8 @@ enum IslandItem: String, Codable, CaseIterable, Identifiable {
     case clock, date, battery, weather, cpu, event
 
     var id: String { rawValue }
+    /// Can be cut short when there is little room.
+    var isText: Bool { [.title, .artist, .event].contains(self) }
     var isMusic: Bool { [.cover, .bars, .title, .artist, .progress, .previous, .playPause, .next].contains(self) }
 
     var name: String {
@@ -116,28 +118,56 @@ struct IslandLayout: Codable, Equatable {
     var extra: CGFloat { rows.isEmpty ? 0 : rows == [.progress] ? 14 : rows.map(\.height).reduce(0, +) + CGFloat(rows.count - 1) * 3 + 8 }
     /// With tall content below, a cover at either side fills the whole height.
     var bigCover: IslandZone? { extra < 30 ? nil : left.contains(.cover) ? .left : right.contains(.cover) ? .right : nil }
-    func small(_ z: IslandZone) -> [IslandItem] { self[z].filter { !($0 == .cover && bigCover == z) } }
-    private func width(_ z: IslandZone) -> CGFloat {
-        let s = small(z), w = s.map(\.width).reduce(0, +) + CGFloat(max(0, s.count - 1)) * 7
-        return (bigCover == z ? Self.coverSide : 0) + (s.isEmpty ? 0 : w + 16)
-    }
+    func size(notch: CGSize, screen: CGFloat = .infinity) -> CGSize { IslandFit(self, notch: notch, screen: screen).size }
+}
+
+/// A layout fitted to one screen. Smaller screens have less room in the menu bar and a lower camera housing,
+/// so long texts get shorter first, and then the items farthest from the camera's own edge are left out.
+struct IslandFit {
+    let layout: IslandLayout
+    let notch: CGSize
+    private(set) var items: [IslandZone: [(item: IslandItem, width: CGFloat)]] = [:]
     /// Both sides are equally wide, because the camera housing sits in the middle of the screen.
-    var wing: CGFloat { max(width(.left), width(.right), below.isEmpty ? 0 : 20) }
-    func size(notch: CGSize) -> CGSize { CGSize(width: notch.width + wing * 2, height: notch.height + extra) }
+    private(set) var wing: CGFloat = 0
+    /// Makes 22 point items fit beside a housing that is lower than usual.
+    let scale: CGFloat
+
+    /// The most of the screen's width that the closed island may take.
+    static let share: CGFloat = 0.42
+    static let shortest: CGFloat = 48
+
+    init(_ layout: IslandLayout, notch: CGSize, screen: CGFloat = .infinity) {
+        self.layout = layout
+        self.notch = notch
+        scale = min(1, max(0.5, (notch.height - 5) / 24))
+        let most = max((screen * Self.share - notch.width) / 2, IslandLayout.coverSide)
+        for z in [IslandZone.left, .right] {
+            var l = layout[z].filter { !($0 == .cover && layout.bigCover == z) }.map { (item: $0, width: $0.width * scale) }
+            let big = layout.bigCover == z ? IslandLayout.coverSide : 0
+            func total() -> CGFloat { big + (l.isEmpty ? 0 : l.map(\.width).reduce(0, +) + CGFloat(l.count - 1) * 7 + 16) }
+            for i in l.indices.reversed() where total() > most && l[i].item.isText { l[i].width = max(Self.shortest * scale, l[i].width - (total() - most)) }
+            while total() > most, !l.isEmpty { l.removeLast() }
+            items[z] = l
+            wing = max(wing, total())
+        }
+        if !layout.below.isEmpty { wing = max(wing, 20) }
+    }
+    var size: CGSize { CGSize(width: notch.width + wing * 2, height: notch.height + layout.extra) }
 }
 
 struct IslandView: View {
     let layout: IslandLayout
     let notch: CGSize
+    var screen: CGFloat = .infinity
     @ObservedObject private var m = MediaService.shared
 
     var body: some View {
-        let size = layout.size(notch: notch), big = layout.bigCover
+        let fit = IslandFit(layout, notch: notch, screen: screen), size = fit.size, big = layout.bigCover
         ZStack(alignment: .top) {
             HStack(spacing: 0) {
-                side(.left).padding(.leading, big == .left ? IslandLayout.coverSide : 0).frame(width: layout.wing)
+                side(.left, fit).padding(.leading, big == .left ? IslandLayout.coverSide : 0).frame(width: fit.wing)
                 Color.clear.frame(width: notch.width)
-                side(.right).padding(.trailing, big == .right ? IslandLayout.coverSide : 0).frame(width: layout.wing)
+                side(.right, fit).padding(.trailing, big == .right ? IslandLayout.coverSide : 0).frame(width: fit.wing)
             }.frame(height: notch.height)
             VStack(spacing: 3) {
                 ForEach(Array(layout.rows.enumerated()), id: \.offset) { _, r in row(r).frame(height: r.height) }
@@ -153,8 +183,12 @@ struct IslandView: View {
         .frame(width: size.width, height: size.height, alignment: .top)
     }
 
-    private func side(_ z: IslandZone) -> some View {
-        HStack(spacing: 7) { ForEach(layout.small(z)) { i in IslandItemView(item: i).frame(width: i.width) } }.frame(maxWidth: .infinity)
+    private func side(_ z: IslandZone, _ fit: IslandFit) -> some View {
+        HStack(spacing: 7) {
+            ForEach(fit.items[z] ?? [], id: \.item) { i, w in
+                IslandItemView(item: i).frame(width: w / fit.scale).scaleEffect(fit.scale).frame(width: w)
+            }
+        }.frame(maxWidth: .infinity)
     }
 
     @ViewBuilder private func row(_ r: IslandLayout.Row) -> some View {

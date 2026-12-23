@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import Testing
 @testable import Karb
 
@@ -49,4 +49,39 @@ import Testing
     #expect(RowDrag(from: 1, dx: 0).target(4, 100) == 1)
     #expect(RowDrag(from: 1, dx: 160).target(4, 100) == 3)
     #expect(RowDrag(from: 1, dx: -900).target(4, 100) == 0)
+}
+
+/// Screen width, housing width and height in points for the scales a 13 and 14 inch MacBook offers, and a 15 inch one.
+private let macs: [(CGFloat, CGSize)] = [(1024, .init(width: 125, height: 22)), (1147, .init(width: 140, height: 25)), (1280, .init(width: 156, height: 28)), (1470, .init(width: 179, height: 32)),
+                                         (1512, .init(width: 185, height: 32)), (1710, .init(width: 208, height: 37)), (1920, .init(width: 208, height: 37))]
+
+@Test func islandLeavesRoomForTheMenuBarOnEveryMac() {
+    let widest = Array(IslandItem.allCases.sorted { $0.width > $1.width }.prefix(6))
+    let full = IslandLayout(left: Array(widest[0..<3]), right: Array(widest[3..<6]), below: [.cover])
+    let mixed = IslandLayout(left: [.previous, .playPause, .next], right: [.cover, .title, .clock], below: [.title, .progress, .battery])
+    for (w, notch) in macs {
+        for l in [IslandLayout.large, .slim, .small, full, mixed] {
+            let f = IslandFit(l, notch: notch, screen: w)
+            #expect(f.size.width <= w * IslandFit.share + 0.5, "\(w)")
+            #expect(22 * f.scale <= notch.height - 4, "\(w)")
+            #expect(f.items.values.allSatisfy { $0.allSatisfy { $0.width > 8 } })
+        }
+        // The ready-made layouts keep everything they have.
+        for l in [IslandLayout.large, .slim, .small, .init(left: [.clock], right: [.battery])] {
+            let f = IslandFit(l, notch: notch, screen: w)
+            #expect(f.items[.left]!.count + f.items[.right]!.count == l.left.count + l.right.count - (l.bigCover == nil ? 0 : 1))
+        }
+    }
+    // Nothing changes on a large screen.
+    #expect(IslandFit(mixed, notch: macs[6].1, screen: 1920).size == mixed.size(notch: macs[6].1))
+}
+
+@MainActor @Test(.enabled(if: !NSScreen.screens.isEmpty)) func openNotchFitsEveryMac() {
+    for (w, notch) in macs {
+        let vm = NotchVM(screen: NSScreen.screens[0], width: w, notch: notch)
+        for m in [NotchVM.Mode.drop, .snap] { vm.mode = m; #expect(vm.size.width <= w - 40) }
+        vm.mode = .open
+        // The smallest 13 inch scale is 665 points high.
+        for m in ModuleID.allCases { vm.module = m; #expect(vm.size.width <= w - 40 && vm.size.height <= min(NotchVM.panelSize.height, 500)) }
+    }
 }

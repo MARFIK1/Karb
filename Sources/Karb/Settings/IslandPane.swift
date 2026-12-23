@@ -49,10 +49,11 @@ struct IslandPane: View {
     }
 
     private var preview: some View {
-        let notch = CGSize(width: 185, height: 32), s = layout.size(notch: notch), shape = NotchShape(top: 6, bottom: layout.extra > 20 ? 20 : 10)
+        let vm = NotchManager.shared.notches.first?.vm, notch = vm?.notch ?? CGSize(width: 185, height: 32), screen = vm?.screenWidth ?? 1470
+        let s = layout.size(notch: notch, screen: screen), shape = NotchShape(top: 6, bottom: layout.extra > 20 ? 20 : 10)
         return ZStack(alignment: .top) {
             shape.fill(.black).frame(width: s.width, height: s.height)
-            IslandView(layout: layout, notch: notch).clipShape(shape).environment(\.colorScheme, .dark).allowsHitTesting(false)
+            IslandView(layout: layout, notch: notch, screen: screen).clipShape(shape).environment(\.colorScheme, .dark).allowsHitTesting(false)
         }
         .frame(maxWidth: .infinity, alignment: .top).frame(height: 120, alignment: .top)
         .background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)).clipShape(RoundedRectangle(cornerRadius: 10))
