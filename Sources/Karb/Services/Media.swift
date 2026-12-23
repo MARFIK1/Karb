@@ -61,11 +61,18 @@ enum Player: String, CaseIterable {
     private var viaSystem: Bool { external != nil || (!Prefs.shared.d.mediaConnected && player != nil && systemPlayer == player) }
 
     /// Whether what plays belongs on the island.
-    var onIsland: Bool { !Prefs.shared.d.onlyMusic || external.map { Self.isMusic($0, album: track?.album ?? "") } ?? true }
+    var onIsland: Bool { !Prefs.shared.d.onlyMusic || external.map { Self.isMusic($0, album: track?.album ?? "", duration: track?.duration ?? 0) } ?? true }
 
     /// Music services in a browser, such as YouTube Music, name the album. YouTube, Netflix and social media leave it
-    /// empty. Apps can also say themselves that they are for music.
-    static func isMusic(_ bundle: String, album: String) -> Bool { !album.isEmpty || category(bundle) == "public.app-category.music" }
+    /// empty, but some video sites, such as Kick, put their own name there. Apps can also say themselves that they are
+    /// for music.
+    static func isMusic(_ bundle: String, album: String, duration: Double) -> Bool {
+        if category(bundle) == "public.app-category.music" { return true }
+        let a = album.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Nothing on an album lasts over an hour; recorded streams and films do.
+        return !a.isEmpty && !videoSites.contains(a) && duration <= 3600
+    }
+    private static let videoSites: Set = ["kick", "kick.com", "twitch", "twitch.tv", "youtube", "netflix", "tiktok", "facebook", "instagram", "twitter", "vimeo", "dailymotion", "rumble", "disney+", "prime video", "hbo max"]
     private static var categories: [String: String] = [:]
     private static func category(_ bundle: String) -> String {
         if let c = categories[bundle] { return c }
@@ -94,7 +101,7 @@ enum Player: String, CaseIterable {
         // Something paused in a browser must not replace music that is playing.
         if player != nil, playing, !r.playing { return }
         // Neither may a clip, when only music is wanted.
-        if player != nil, playing, Prefs.shared.d.onlyMusic, !Self.isMusic(r.bundle, album: r.album) { return }
+        if player != nil, playing, Prefs.shared.d.onlyMusic, !Self.isMusic(r.bundle, album: r.album, duration: r.duration) { return }
         let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: "\(r.bundle)|\(r.title)|\(r.artist)")
         let changed = track?.id != t.id
         if external != r.bundle || changed {
@@ -113,7 +120,7 @@ enum Player: String, CaseIterable {
         if changed {
             favorite = false
             // Titles of ordinary videos are not sent to the lyrics service unless the user asks.
-            LyricsService.shared.trackChanged(t, automatic: !r.album.isEmpty)
+            LyricsService.shared.trackChanged(t, automatic: Self.isMusic(r.bundle, album: r.album, duration: r.duration))
             if r.playing { onTrackChange?() }
         }
     }

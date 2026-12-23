@@ -87,8 +87,8 @@ extension NotchBehaviour {
         let before = Prefs.shared.d
         defer { Prefs.shared.d = before }
         Prefs.shared.d.onlyMusic = true
-        func web(_ title: String, _ artist: String, _ album: String) -> NowPlayingReport {
-            NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, artist: artist, album: album, duration: 60, playing: true)
+        func web(_ title: String, _ artist: String, _ album: String, _ duration: Double = 60) -> NowPlayingReport {
+            NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, artist: artist, album: album, duration: duration, playing: true)
         }
         let m = MediaService()
         m.handle(web("Clip on X", "", ""))
@@ -97,6 +97,10 @@ extension NotchBehaviour {
         #expect(!m.onIsland)
         m.handle(web("Song", "Artist", "Album")) // YouTube Music
         #expect(m.onIsland)
+        m.handle(web("Clip", "Streamer", "Kick")) // Kick names itself as the album
+        #expect(m.playing && !m.onIsland)
+        m.handle(web("Recorded stream", "Streamer", "Some other site", 18587))
+        #expect(!m.onIsland)
         m.handle(web("Clip on X", "", ""))
         Prefs.shared.d.onlyMusic = false
         #expect(m.onIsland)
@@ -106,6 +110,7 @@ extension NotchBehaviour {
         let s = MediaService()
         s.apply(.spotify, state: "Playing", track: Track(title: "T", artist: "A", album: "", duration: 100, id: "spotify:track:1"), position: 0)
         s.handle(web("Clip on X", "", ""))
+        s.handle(web("Clip", "Streamer", "Kick"))
         #expect(s.player == .spotify && s.track?.title == "T" && s.onIsland)
         s.handle(web("Song", "Artist", "Album"))
         #expect(s.track?.title == "Song" && s.onIsland)
