@@ -74,13 +74,13 @@ Everything is optional and asked for only when you turn a feature on.
 | Permission | Used for |
 | --- | --- |
 | Accessibility | Window snap, notifications |
-| Automation | Spotify, Apple Music, dark mode toggle |
+| Automation | Spotify, Apple Music, YouTube Music tabs in your browser, dark mode toggle |
 | Calendar, Reminders | Events, task sync |
 | Bluetooth | Connected devices and batteries |
 | Camera, Location | Mirror, local weather |
 
 Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. Karb contacts the network only for
-the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song), code reviews,
+the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
 and the translation server you choose.
 
 Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.
