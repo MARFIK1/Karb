@@ -97,6 +97,8 @@ struct EmptyState: View {
     let icon: String
     let text: String
     var button: String?
+    /// Not a closure of its own, so that a trailing closure always belongs to the main button.
+    var second: (title: String, action: () -> Void)?
     var action: () -> Void = {}
 
     var body: some View {
@@ -104,7 +106,10 @@ struct EmptyState: View {
             Image(systemName: icon).font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
             Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
                 .multilineTextAlignment(.center).frame(maxWidth: 380)
-            if let button { PillButton(title: button, prominent: true, action: action) }
+            HStack(spacing: 8) {
+                if let button { PillButton(title: button, prominent: true, action: action) }
+                if let second { PillButton(title: second.title, action: second.action) }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }

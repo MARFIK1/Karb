@@ -1,4 +1,4 @@
-"NSAppleEventsUsageDescription" = "Karb steruje odtwarzaniem muzyki i przełącza tryb ciemny.";
+"NSAppleEventsUsageDescription" = "Karb steruje odtwarzaniem muzyki, rozpoznaje YouTube Music w przeglądarce i przełącza tryb ciemny.";
 "NSCalendarsFullAccessUsageDescription" = "Karb pokazuje najbliższe wydarzenia w notchu.";
 "NSRemindersFullAccessUsageDescription" = "Karb synchronizuje Twoje zadania z Przypomnieniami.";
 "NSBluetoothAlwaysUsageDescription" = "Karb pokazuje podłączone urządzenia i poziom ich baterii.";

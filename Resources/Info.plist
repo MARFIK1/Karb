@@ -16,7 +16,7 @@
 	<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
 	<key>NSHighResolutionCapable</key><true/>
 	<key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
-	<key>NSAppleEventsUsageDescription</key><string>Karb controls music playback and switches dark mode.</string>
+	<key>NSAppleEventsUsageDescription</key><string>Karb controls music playback, recognizes YouTube Music in your browser and switches dark mode.</string>
 	<key>NSCalendarsFullAccessUsageDescription</key><string>Karb shows your upcoming events in the notch.</string>
 	<key>NSRemindersFullAccessUsageDescription</key><string>Karb keeps your tasks in sync with Reminders.</string>
 	<key>NSBluetoothAlwaysUsageDescription</key><string>Karb shows connected devices and their battery levels.</string>

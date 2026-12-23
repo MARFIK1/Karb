@@ -115,8 +115,10 @@ struct PaneView: View {
     @ViewBuilder private var live: some View {
         Section(tr("Activities")) {
             Toggle(tr("Music"), isOn: $prefs.d.liveMedia)
-            Toggle(tr("Browsers and other players"), isOn: $prefs.d.systemMedia)
-            if prefs.d.systemMedia { Toggle(tr("Only music, without videos and clips"), isOn: $prefs.d.onlyMusic) }
+            Toggle(isOn: $prefs.d.youtubeMusic) {
+                Text(tr("YouTube Music in the browser"))
+                Text(tr("macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox."))
+            }
             Toggle(tr("Show the title when the track changes"), isOn: $prefs.d.hudTrackChange)
             Toggle(tr("Music on the lock screen"), isOn: $prefs.d.lockMusic)
             Toggle(tr("Look up covers for Spotify and Apple Music"), isOn: $prefs.d.onlineCovers)

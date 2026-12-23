@@ -36,8 +36,9 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 <img src="docs/island.png" width="480" alt="Island editor">
 
-- **Only music:** videos and clips from YouTube, Netflix or social media stay off the island, while YouTube Music and other
-  music services show up. Change it in Settings → Live strip.
+- **Only music:** Karb shows Spotify, Apple Music and YouTube Music, and nothing else that plays. YouTube Music is off until
+  you turn it on in Settings → Live strip, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
+  other browsers based on Chromium, not in Firefox.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
 - **Profiles, accent color, frame color, shortcuts, drop actions** and more are in Settings.
 
@@ -46,7 +47,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 | Area | Features |
 | --- | --- |
 | Dashboard | One to five widgets per profile, profiles that switch by time of day, launcher, Shortcuts, quick toggles, sleep timer, mirror |
-| Media | Browsers, Spotify, Apple Music and other players: title, seeking, transport, synced lyrics from LRCLIB; covers for Spotify and Apple Music; a music card on the lock screen |
+| Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, synced lyrics from LRCLIB; covers for Spotify and Apple Music; a music card on the lock screen |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
 | Translation | With Apple, Ollama or OpenAI |
@@ -59,7 +60,8 @@ Every module can be hidden or dragged to another place, and most open in their o
 
 ## Not there yet
 
-- Covers for media from browsers and other players (the app icon is shown instead)
+- Covers for YouTube Music (the browser's icon is shown instead)
+- Other music services
 - Cursor sessions
 - Bitbucket and Jira
 - Replying to notifications
@@ -111,7 +113,7 @@ then lights the object for a few seconds. In Settings you can also let the scree
 (which you can also pick by hand), or all black.
 
 These private parts of macOS are used: SkyLight to show the music card above the lock screen and to notice full-screen apps, IOKit's HID events for the
-light sensor, DisplayServices for brightness, and MediaRemote for media from browsers and other players,
+light sensor, DisplayServices for brightness, and MediaRemote for what is playing,
 read through the built-in `osascript` because macOS 15.4 and later do not answer ordinary apps. A macOS update may break any of these.
 
 ## License

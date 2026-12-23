@@ -51,6 +51,7 @@ struct SeekBar: View {
 struct MediaModule: View {
     @ObservedObject private var m = MediaService.shared
     @ObservedObject private var prefs = Prefs.shared
+    private var web: (title: String, action: () -> Void)? { prefs.d.youtubeMusic ? nil : (tr("Turn on YouTube Music"), { prefs.d.youtubeMusic = true }) }
     var body: some View {
         if let t = m.track {
             HStack(spacing: 18) {
@@ -76,9 +77,9 @@ struct MediaModule: View {
             .padding(.vertical, 8)
             .task { while !Task.isCancelled { if prefs.d.mediaConnected { await m.refresh() }; try? await Task.sleep(for: .seconds(4)) } }
         } else if prefs.d.mediaConnected {
-            EmptyState(icon: "music.note", text: m.error ?? tr("Play something in a browser, Spotify or Apple Music."), button: tr("Check again")) { Task { await m.refresh() } }
+            EmptyState(icon: "music.note", text: m.error ?? tr("Play something in Spotify, Apple Music or YouTube Music."), button: tr("Check again"), second: web) { Task { await m.refresh() } }
         } else {
-            EmptyState(icon: "music.note", text: tr("Music and videos from your browser appear here on their own. For covers from Spotify or Apple Music, connect them; macOS will ask for permission."), button: tr("Connect")) { m.connect() }
+            EmptyState(icon: "music.note", text: m.error ?? tr("Spotify and Apple Music appear here on their own. For full control, connect them; macOS will ask for permission."), button: tr("Connect"), second: web) { m.connect() }
         }
     }
 }

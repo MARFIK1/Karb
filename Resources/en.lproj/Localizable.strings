@@ -63,7 +63,6 @@
 "Breathe out" = "Breathe out";
 "Breathing" = "Breathing";
 "Brightness" = "Brightness";
-"Browsers and other players" = "Browsers and other players";
 "Built-in display" = "Built-in display";
 "Calendar" = "Calendar";
 "Camera" = "Camera";
@@ -227,7 +226,6 @@
 "Moved to Trash" = "Moved to Trash";
 "Movement break" = "Movement break";
 "Moves windows into layouts and collects notifications" = "Moves windows into layouts and collects notifications";
-"Music and videos from your browser appear here on their own. For covers from Spotify or Apple Music, connect them; macOS will ask for permission." = "Music and videos from your browser appear here on their own. For covers from Spotify or Apple Music, connect them; macOS will ask for permission.";
 "Music bars" = "Music bars";
 "Music on the lock screen" = "Music on the lock screen";
 "Music" = "Music";
@@ -263,7 +261,6 @@
 "Ollama (on this Mac, free)" = "Ollama (on this Mac, free)";
 "On battery" = "On battery";
 "On" = "On";
-"Only music, without videos and clips" = "Only music, without videos and clips";
 "Open Claude" = "Open Claude";
 "Open Settings" = "Open Settings";
 "Open System Settings" = "Open System Settings";
@@ -282,7 +279,7 @@
 "Play a sound when Claude Code asks" = "Play a sound when Claude Code asks";
 "Play a sound" = "Play a sound";
 "Play or pause" = "Play or pause";
-"Play something in a browser, Spotify or Apple Music." = "Play something in a browser, Spotify or Apple Music.";
+"Play something in Spotify, Apple Music or YouTube Music." = "Play something in Spotify, Apple Music or YouTube Music.";
 "Play" = "Play";
 "Plugged in" = "Plugged in";
 "Pomodoro timer" = "Pomodoro timer";
@@ -363,6 +360,7 @@
 "Snooze the notch" = "Snooze the notch";
 "Snow" = "Snow";
 "Social" = "Social";
+"Spotify and Apple Music appear here on their own. For full control, connect them; macOS will ask for permission." = "Spotify and Apple Music appear here on their own. For full control, connect them; macOS will ask for permission.";
 "Stand up and walk around" = "Stand up and walk around";
 "Start or pause Pomodoro" = "Start or pause Pomodoro";
 "Start or pause" = "Start or pause";
@@ -410,6 +408,7 @@
 "Trash" = "Trash";
 "Try again" = "Try again";
 "Turn off" = "Turn off";
+"Turn on YouTube Music" = "Turn on YouTube Music";
 "Turn on" = "Turn on";
 "Turn the display off" = "Turn the display off";
 "Turning this on adds a PermissionRequest hook to ~/.claude/settings.json and keeps a copy next to it. Karb never answers by itself: without a click, after 5 minutes, or when Karb is closed, Claude Code asks as usual." = "Turning this on adds a PermissionRequest hook to ~/.claude/settings.json and keeps a copy next to it. Karb never answers by itself: without a click, after 5 minutes, or when Karb is closed, Claude Code asks as usual.";
@@ -443,9 +442,11 @@
 "With progress" = "With progress";
 "Work" = "Work";
 "Working" = "Working";
+"YouTube Music in the browser" = "YouTube Music in the browser";
 "Your next events, kept on this Mac." = "Your next events, kept on this Mac.";
 "Your turn" = "Your turn";
 "Zip" = "Zip";
 "feels like %d°" = "feels like %d°";
 "free of %@ GB" = "free of %@ GB";
 "iCloud Drive is turned off." = "iCloud Drive is turned off.";
+"macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox." = "macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox.";

@@ -12,31 +12,12 @@ import Testing
     #expect(SystemNowPlaying.parse(Data("half a li".utf8)) == nil)
 }
 
-@MainActor @Test func browserAndSpotifyTakeTurns() {
-    let m = MediaService()
-    func web(_ playing: Bool, _ title: String = "Song") -> NowPlayingReport { NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, album: "Album", duration: 60, elapsed: 5, playing: playing) }
-    func spotify(_ state: String) { m.apply(.spotify, state: state, track: Track(title: "S", artist: "", album: "", duration: 9, id: "s"), position: 0) }
-
-    m.handle(web(true))
-    #expect(m.external == "com.brave.Browser" && m.track?.title == "Song" && m.playing && m.canControl)
-    // Spotify pausing in the background changes nothing; Spotify starting takes over.
-    spotify("Paused")
-    #expect(m.external != nil && m.track?.title == "Song")
-    spotify("Playing")
-    #expect(m.external == nil && m.player == .spotify)
-    // A paused tab does not interrupt it, a playing one does.
-    m.handle(web(false))
-    #expect(m.player == .spotify)
-    m.handle(web(true, "Other"))
-    #expect(m.player == nil && m.track?.title == "Other")
-    // The tab is closed.
-    m.handle(nil)
-    #expect(m.track == nil && m.external == nil && !m.playing)
-}
-
 /// End-to-end check against a page titled "Karb test tone" that is open in a browser: KARB_LIVE=1 scripts/test.sh --filter live
 @MainActor @Test(.enabled(if: ProcessInfo.processInfo.environment["KARB_LIVE"] != nil)) func liveBrowserPlayback() async throws {
-    let m = MediaService(), s = SystemNowPlaying.shared
+    let m = MediaService(), s = SystemNowPlaying.shared, before = Prefs.shared.d
+    defer { Prefs.shared.d = before }
+    Prefs.shared.d.youtubeMusic = true
+    m.askBrowser = { _, _ in .yes }
     s.onReport = { m.handle($0) }
     s.start()
     defer { s.stop() }
@@ -81,40 +62,90 @@ import Testing
     #expect(!v.moving)
 }
 
-/// Reads the shared settings, so it takes turns with the tests that change them.
+/// These change the shared settings, so they take turns with the other tests that do.
 extension NotchBehaviour {
-    @Test func onlyMusicReachesTheIsland() {
-        let before = Prefs.shared.d
-        defer { Prefs.shared.d = before }
-        Prefs.shared.d.onlyMusic = true
-        func web(_ title: String, _ artist: String, _ album: String, _ duration: Double = 60) -> NowPlayingReport {
-            NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, artist: artist, album: album, duration: duration, playing: true)
-        }
-        let m = MediaService()
-        m.handle(web("Clip on X", "", ""))
-        #expect(m.playing && !m.onIsland)
-        m.handle(web("Official Video", "Channel", ""))
-        #expect(!m.onIsland)
-        m.handle(web("Song", "Artist", "Album")) // YouTube Music
-        #expect(m.onIsland)
-        m.handle(web("Clip", "Streamer", "Kick")) // Kick names itself as the album
-        #expect(m.playing && !m.onIsland)
-        m.handle(web("Recorded stream", "Streamer", "Some other site", 18587))
-        #expect(!m.onIsland)
-        m.handle(web("Clip on X", "", ""))
-        Prefs.shared.d.onlyMusic = false
-        #expect(m.onIsland)
-        Prefs.shared.d.onlyMusic = true
-
-        // A clip does not take the place of a song that is playing, but another song may.
-        let s = MediaService()
-        s.apply(.spotify, state: "Playing", track: Track(title: "T", artist: "A", album: "", duration: 100, id: "spotify:track:1"), position: 0)
-        s.handle(web("Clip on X", "", ""))
-        s.handle(web("Clip", "Streamer", "Kick"))
-        #expect(s.player == .spotify && s.track?.title == "T" && s.onIsland)
-        s.handle(web("Song", "Artist", "Album"))
-        #expect(s.track?.title == "Song" && s.onIsland)
+    private func web(_ title: String, _ playing: Bool = true, album: String = "", app: String = "com.brave.Browser") -> NowPlayingReport {
+        NowPlayingReport(bundle: app, title: title, artist: "A", album: album, duration: 60, elapsed: 5, playing: playing)
     }
+    private func soon(_ ok: () -> Bool) async -> Bool {
+        for _ in 0..<150 { if ok() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        return false
+    }
+
+    @Test func browserAndSpotifyTakeTurns() async {
+        let before = Prefs.shared.d, m = MediaService()
+        defer { Prefs.shared.d = before }
+        Prefs.shared.d.youtubeMusic = true
+        m.askBrowser = { _, _ in .yes }
+        func spotify(_ state: String) { m.apply(.spotify, state: state, track: Track(title: "S", artist: "", album: "", duration: 9, id: "s"), position: 0) }
+
+        m.handle(web("Song"))
+        #expect(await soon { m.track?.title == "Song" })
+        #expect(m.external == "com.brave.Browser" && m.playing && m.canControl && m.sourceName == "YouTube Music")
+        // Spotify pausing in the background changes nothing; Spotify starting takes over.
+        spotify("Paused")
+        #expect(m.external != nil && m.track?.title == "Song")
+        spotify("Playing")
+        #expect(m.external == nil && m.player == .spotify)
+        // A paused tab does not interrupt it, a playing one does.
+        m.handle(web("Song", false))
+        #expect(m.player == .spotify)
+        m.handle(web("Other"))
+        #expect(await soon { m.track?.title == "Other" })
+        #expect(m.player == nil)
+        // The tab is closed.
+        m.handle(nil)
+        #expect(m.track == nil && m.external == nil && !m.playing)
+    }
+
+    @Test func onlyTheThreeMusicServicesGetIn() async {
+        let before = Prefs.shared.d, m = MediaService()
+        defer { Prefs.shared.d = before }
+        var asked: [String] = []
+        m.askBrowser = { _, title in asked.append(title); return title == "Song" ? .yes : .no }
+
+        // Off at first: browsers are not even asked.
+        Prefs.shared.d.youtubeMusic = false
+        m.handle(web("Song"))
+        #expect(m.track == nil && asked.isEmpty)
+
+        Prefs.shared.d.youtubeMusic = true
+        // Other apps never get in, whatever they are for.
+        for app in ["org.videolan.vlc", "com.apple.podcasts", "com.tidal.desktop", "org.mozilla.firefox"] { m.handle(web("Song", album: "Album", app: app)) }
+        #expect(m.track == nil && asked.isEmpty)
+        m.handle(web("Song"))
+        #expect(await soon { m.track?.title == "Song" })
+        // A stream from Kick, which names itself as the album, ends what was shown.
+        m.handle(web("Stream", album: "Kick"))
+        #expect(await soon { m.track == nil })
+        #expect(asked == ["Song", "Stream"])
+
+        // It does not take the place of Spotify either.
+        m.apply(.spotify, state: "Playing", track: Track(title: "T", artist: "A", album: "", duration: 100, id: "spotify:track:1"), position: 0)
+        m.handle(web("Clip"))
+        #expect(await soon { asked.last == "Clip" })
+        #expect(m.player == .spotify && m.track?.title == "T" && m.playing)
+
+        // The tab may be named a moment later than the song starts.
+        var named = false
+        m.askBrowser = { _, _ in defer { named = true }; return named ? .yes : .no }
+        m.handle(web("Late"))
+        #expect(await soon { m.track?.title == "Late" })
+
+        let n = MediaService()
+        n.askBrowser = { _, _ in .notAllowed }
+        n.handle(web("Song"))
+        #expect(await soon { n.error != nil })
+        #expect(n.track == nil)
+    }
+}
+
+@Test func youTubeMusicTabsAreRecognised() {
+    let tabs = "YouTube Music\nNever Gonna Give You Up | YouTube Music\n\n"
+    #expect(YouTubeMusic.plays("Never Gonna  Give You Up ", tabs: tabs))
+    #expect(!YouTubeMusic.plays("Some ad", tabs: tabs) && !YouTubeMusic.plays("Give You Up", tabs: tabs) && !YouTubeMusic.plays("", tabs: tabs))
+    #expect(YouTubeMusic.script("com.brave.Browser")?.contains("title of t") == true && YouTubeMusic.script("com.apple.Safari")?.contains("name of t") == true)
+    #expect(YouTubeMusic.script("org.mozilla.firefox") == nil)
 }
 
 extension NotchBehaviour {

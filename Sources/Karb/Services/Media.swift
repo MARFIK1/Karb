@@ -17,15 +17,15 @@ enum Player: String, CaseIterable {
     var isRunning: Bool { !NSRunningApplication.runningApplications(withBundleIdentifier: rawValue).isEmpty }
 }
 
-/// Now Playing. Spotify and Apple Music go through public interfaces: their broadcast notifications for
-/// state, and AppleScript for artwork, seeking and transport. Everything else comes from SystemNowPlaying.
+/// Now Playing, for Spotify, Apple Music and YouTube Music only. The first two go through public interfaces: their
+/// broadcast notifications for state, and AppleScript for artwork, seeking and transport. YouTube Music comes from
+/// SystemNowPlaying. Whatever else plays is left out.
 @MainActor final class MediaService: ObservableObject {
     static let shared = MediaService()
 
     @Published var player: Player?
-    /// Bundle identifier of a browser or other app when that is what plays; `player` is nil then.
+    /// Bundle identifier of the browser when YouTube Music plays in it; `player` is nil then.
     @Published private(set) var external: String?
-    @Published private(set) var externalName = ""
     @Published var track: Track?
     @Published var playing = false
     @Published var artwork: NSImage?
@@ -37,7 +37,12 @@ enum Player: String, CaseIterable {
     private var artworkFor = ""
     private var covers: [String: NSImage] = [:]
     var onTrackChange: (() -> Void)?
-    private var systemToggle: AnyCancellable?
+    private var webToggle: AnyCancellable?
+    var askBrowser: (String, String) async -> YouTubeMusic.Answer = YouTubeMusic.check
+    private var latest: NowPlayingReport?
+    /// What the browser said about the title that plays there now.
+    private var judged: (id: String, ok: Bool)?
+    private var asking: (id: String, task: Task<Void, Never>)?
     /// Set while macOS itself lists Spotify or Apple Music as what is playing.
     @Published private(set) var systemPlayer: Player?
     /// Players whose own notifications arrived; those are more exact than the system's report.
@@ -51,41 +56,25 @@ enum Player: String, CaseIterable {
         NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(appQuit(_:)), name: NSWorkspace.didTerminateApplicationNotification, object: nil)
         if Prefs.shared.d.mediaConnected { Task { await refresh() } }
         SystemNowPlaying.shared.onReport = { [weak self] in self?.handle($0) }
-        systemToggle = Prefs.shared.$d.map(\.systemMedia).removeDuplicates().receive(on: RunLoop.main)
-            .sink { $0 ? SystemNowPlaying.shared.start() : SystemNowPlaying.shared.stop() }
+        SystemNowPlaying.shared.start()
+        webToggle = Prefs.shared.$d.map(\.youtubeMusic).removeDuplicates().dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in guard let self else { return }; self.judged = nil; self.error = nil; self.handle(self.latest) }
     }
 
-    var sourceName: String { external == nil ? player?.name ?? "" : externalName }
+    var sourceName: String { external == nil ? player?.name ?? "" : "YouTube Music" }
     var canControl: Bool { external != nil || Prefs.shared.d.mediaConnected || viaSystem }
     /// Without the automation permission, the system's own play and pause commands still reach the player.
     private var viaSystem: Bool { external != nil || (!Prefs.shared.d.mediaConnected && player != nil && systemPlayer == player) }
-
-    /// Whether what plays belongs on the island.
-    var onIsland: Bool { !Prefs.shared.d.onlyMusic || external.map { Self.isMusic($0, album: track?.album ?? "", duration: track?.duration ?? 0) } ?? true }
-
-    /// Music services in a browser, such as YouTube Music, name the album. YouTube, Netflix and social media leave it
-    /// empty, but some video sites, such as Kick, put their own name there. Apps can also say themselves that they are
-    /// for music.
-    static func isMusic(_ bundle: String, album: String, duration: Double) -> Bool {
-        if category(bundle) == "public.app-category.music" { return true }
-        let a = album.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        // Nothing on an album lasts over an hour; recorded streams and films do.
-        return !a.isEmpty && !videoSites.contains(a) && duration <= 3600
-    }
-    private static let videoSites: Set = ["kick", "kick.com", "twitch", "twitch.tv", "youtube", "netflix", "tiktok", "facebook", "instagram", "twitter", "vimeo", "dailymotion", "rumble", "disney+", "prime video", "hbo max"]
-    private static var categories: [String: String] = [:]
-    private static func category(_ bundle: String) -> String {
-        if let c = categories[bundle] { return c }
-        let c = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String } ?? ""
-        categories[bundle] = c
-        return c
-    }
 
     /// Takes over what the system reports, unless it is an app that is already handled directly.
     func handle(_ r: NowPlayingReport?) {
         let known = r.flatMap { Player(rawValue: $0.bundle) }
         if systemPlayer != known { systemPlayer = known }
-        guard let r, !r.title.isEmpty, Player(rawValue: r.bundle) == nil else {
+        latest = r
+        let web = r.map { known == nil && !$0.title.isEmpty && Prefs.shared.d.youtubeMusic && YouTubeMusic.canAsk($0.bundle) } ?? false
+        let id = r.map { "\($0.bundle)|\($0.title)|\($0.artist)" } ?? ""
+        if !web { asking?.task.cancel(); asking = nil; judged = nil } else if judged?.id != id { ask(id); return }
+        guard web, judged?.ok == true, let r else {
             let hadExternal = external != nil
             if hadExternal { clear() }
             if hadExternal, r != nil, Prefs.shared.d.mediaConnected { Task { await refresh() } }
@@ -100,16 +89,13 @@ enum Player: String, CaseIterable {
         }
         // Something paused in a browser must not replace music that is playing.
         if player != nil, playing, !r.playing { return }
-        // Neither may a clip, when only music is wanted.
-        if player != nil, playing, Prefs.shared.d.onlyMusic, !Self.isMusic(r.bundle, album: r.album, duration: r.duration) { return }
-        let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: "\(r.bundle)|\(r.title)|\(r.artist)")
+        let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: id)
         let changed = track?.id != t.id
         if external != r.bundle || changed {
             let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundle)
             artwork = url.map { NSWorkspace.shared.icon(forFile: $0.path) }
             tint = artwork.map(Self.averageColor) ?? .gray
             artworkFor = t.id
-            externalName = r.name.isEmpty ? url?.deletingPathExtension().lastPathComponent ?? r.bundle : r.name
         }
         player = nil
         external = r.bundle
@@ -119,10 +105,28 @@ enum Player: String, CaseIterable {
         setPosition(r.position())
         if changed {
             favorite = false
-            // Titles of ordinary videos are not sent to the lyrics service unless the user asks.
-            LyricsService.shared.trackChanged(t, automatic: Self.isMusic(r.bundle, album: r.album, duration: r.duration))
+            LyricsService.shared.trackChanged(t)
             if r.playing { onTrackChange?() }
         }
+    }
+
+    /// Until the browser answers, everything stays as it was. The tab may get its new title a moment after the song starts.
+    private func ask(_ id: String) {
+        guard asking?.id != id, let r = latest else { return }
+        asking?.task.cancel()
+        asking = (id, Task { [weak self] in
+            for wait in [0.0, 1, 3] {
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                guard !Task.isCancelled, let a = await self?.askBrowser(r.bundle, r.title), !Task.isCancelled, let self else { return }
+                self.judged = (id, a == .yes)
+                self.handle(self.latest)
+                if a == .notAllowed {
+                    let name = NSWorkspace.shared.urlForApplication(withBundleIdentifier: r.bundle)?.deletingPathExtension().lastPathComponent ?? r.bundle
+                    self.error = tr("Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.", name)
+                }
+                if a != .no { return }
+            }
+        })
     }
 
     func position(at date: Date = .now) -> Double {
@@ -330,10 +334,10 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
     @Published var loading = false
     private var loadedFor = ""
 
-    func trackChanged(_ t: Track, automatic: Bool = true) {
+    func trackChanged(_ t: Track) {
         lines = []
         loadedFor = ""
-        if automatic, Prefs.shared.d.showLyrics { load(t) }
+        if Prefs.shared.d.showLyrics { load(t) }
     }
 
     func load(_ t: Track) {

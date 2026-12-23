@@ -63,7 +63,6 @@
 "Breathe out" = "Wydech";
 "Breathing" = "Oddech";
 "Brightness" = "Jasność";
-"Browsers and other players" = "Przeglądarki i inne odtwarzacze";
 "Built-in display" = "Wbudowany ekran";
 "Calendar" = "Kalendarz";
 "Camera" = "Kamera";
@@ -227,7 +226,6 @@
 "Moved to Trash" = "Przeniesiono do Kosza";
 "Movement break" = "Przerwa na ruch";
 "Moves windows into layouts and collects notifications" = "Układa okna i zbiera powiadomienia";
-"Music and videos from your browser appear here on their own. For covers from Spotify or Apple Music, connect them; macOS will ask for permission." = "Muzyka i filmy z przeglądarki pojawią się tu same. Aby widzieć okładki ze Spotify lub Apple Music, połącz je; macOS poprosi o zgodę.";
 "Music bars" = "Słupki muzyki";
 "Music on the lock screen" = "Muzyka na ekranie blokady";
 "Music" = "Muzyka";
@@ -263,7 +261,6 @@
 "Ollama (on this Mac, free)" = "Ollama (na tym Macu, za darmo)";
 "On battery" = "Na baterii";
 "On" = "Wł.";
-"Only music, without videos and clips" = "Tylko muzyka, bez filmów i klipów";
 "Open Claude" = "Otwórz Claude";
 "Open Settings" = "Otwórz Ustawienia";
 "Open System Settings" = "Otwórz Ustawienia systemowe";
@@ -282,7 +279,7 @@
 "Play a sound when Claude Code asks" = "Odtwórz dźwięk, gdy Claude Code pyta";
 "Play a sound" = "Odtwórz dźwięk";
 "Play or pause" = "Odtwórz lub wstrzymaj";
-"Play something in a browser, Spotify or Apple Music." = "Włącz coś w przeglądarce, Spotify lub Apple Music.";
+"Play something in Spotify, Apple Music or YouTube Music." = "Włącz coś w Spotify, Apple Music lub YouTube Music.";
 "Play" = "Odtwórz";
 "Plugged in" = "Zasilacz podłączony";
 "Pomodoro timer" = "Minutnik Pomodoro";
@@ -363,6 +360,7 @@
 "Snooze the notch" = "Uśpij notch";
 "Snow" = "Śnieg";
 "Social" = "Społeczność";
+"Spotify and Apple Music appear here on their own. For full control, connect them; macOS will ask for permission." = "Spotify i Apple Music pojawią się tu same. Aby w pełni nimi sterować, połącz je; macOS poprosi o zgodę.";
 "Stand up and walk around" = "Wstań i przejdź się";
 "Start or pause Pomodoro" = "Uruchom lub wstrzymaj Pomodoro";
 "Start or pause" = "Uruchom lub wstrzymaj";
@@ -410,6 +408,7 @@
 "Trash" = "Kosz";
 "Try again" = "Spróbuj ponownie";
 "Turn off" = "Wyłącz";
+"Turn on YouTube Music" = "Włącz YouTube Music";
 "Turn on" = "Włącz";
 "Turn the display off" = "Wyłącz ekran";
 "Turning this on adds a PermissionRequest hook to ~/.claude/settings.json and keeps a copy next to it. Karb never answers by itself: without a click, after 5 minutes, or when Karb is closed, Claude Code asks as usual." = "Włączenie dodaje hook PermissionRequest do ~/.claude/settings.json i zostawia obok kopię pliku. Karb nigdy nie odpowiada sam: bez kliknięcia, po 5 minutach lub gdy Karb jest zamknięty, Claude Code pyta jak zwykle.";
@@ -443,9 +442,11 @@
 "With progress" = "Z paskiem postępu";
 "Work" = "Praca";
 "Working" = "Pracuje";
+"YouTube Music in the browser" = "YouTube Music w przeglądarce";
 "Your next events, kept on this Mac." = "Twoje najbliższe wydarzenia, tylko na tym Macu.";
 "Your turn" = "Twoja kolej";
 "Zip" = "Spakuj";
 "feels like %d°" = "odczuwalna %d°";
 "free of %@ GB" = "wolne z %@ GB";
 "iCloud Drive is turned off." = "iCloud Drive jest wyłączony.";
+"macOS will ask for permission. Karb looks only at YouTube Music tabs. Does not work in Firefox." = "macOS poprosi o zgodę. Karb sprawdza tylko karty YouTube Music. Nie działa w Firefoksie.";

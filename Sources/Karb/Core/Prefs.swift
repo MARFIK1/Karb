@@ -82,9 +82,8 @@ struct PrefsData: Codable {
 
     // Media
     var mediaConnected = false
-    var systemMedia = true
-    /// Keeps videos and clips from browsers and video players off the island.
-    var onlyMusic = true
+    /// Shows YouTube Music from the browser. Needs permission to ask the browser, so it is off at first.
+    var youtubeMusic = false
     var showLyrics = false
     var lockMusic = true
     /// What the closed island shows while music plays, and when nothing else is going on.
