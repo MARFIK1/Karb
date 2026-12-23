@@ -121,3 +121,8 @@ extension NotchBehaviour {
         #expect(p.enabledModules == [.dashboard])
     }
 }
+
+@Test func programmingSettingsSitTogetherAboveAbout() {
+    #expect(SettingsPane.allCases.suffix(3) == [.ai, .code, .about])
+    #expect(SettingsPane.allCases.filter(\.forDevelopers) == [.ai, .code])
+}

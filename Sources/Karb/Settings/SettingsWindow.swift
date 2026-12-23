@@ -4,7 +4,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, island, modules, dashboard, live, drop, snap, shortcuts, focus, weather, ai, code, translation, permissions, about
+    case general, island, modules, dashboard, live, drop, snap, shortcuts, focus, weather, translation, permissions, ai, code, about
     var id: String { rawValue }
     var title: String {
         switch self {
