@@ -10,6 +10,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
+      # The runner's default is Xcode 16.4, whose compiler gives up on expressions that newer ones handle.
+      - run: sudo xcode-select -s /Applications/Xcode_26.3.app && swift --version
       - run: scripts/package.sh
       - env:
           GH_TOKEN: ${{ github.token }}

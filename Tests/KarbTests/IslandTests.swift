@@ -62,14 +62,18 @@ private let macs: [(CGFloat, CGSize)] = [(1024, .init(width: 125, height: 22)), 
     for (w, notch) in macs {
         for l in [IslandLayout.large, .slim, .small, full, mixed] {
             let f = IslandFit(l, notch: notch, screen: w)
-            #expect(f.size.width <= w * IslandFit.share + 0.5, "\(w)")
-            #expect(22 * f.scale <= notch.height - 4, "\(w)")
-            #expect(f.items.values.allSatisfy { $0.allSatisfy { $0.width > 8 } })
+            let most: CGFloat = w * IslandFit.share + 0.5, item: CGFloat = 22 * f.scale, room: CGFloat = notch.height - 4
+            #expect(f.size.width <= most, "\(w)")
+            #expect(item <= room, "\(w)")
+            let widths: [CGFloat] = f.items.values.joined().map(\.width)
+            #expect(widths.allSatisfy { $0 > 8 })
         }
         // The ready-made layouts keep everything they have.
         for l in [IslandLayout.large, .slim, .small, .init(left: [.clock], right: [.battery])] {
             let f = IslandFit(l, notch: notch, screen: w)
-            #expect(f.items[.left]!.count + f.items[.right]!.count == l.left.count + l.right.count - (l.bigCover == nil ? 0 : 1))
+            let kept: Int = f.items.values.map(\.count).reduce(0, +), big: Int = l.bigCover == nil ? 0 : 1
+            let all: Int = l.left.count + l.right.count - big
+            #expect(kept == all)
         }
     }
     // Nothing changes on a large screen.
@@ -82,6 +86,6 @@ private let macs: [(CGFloat, CGSize)] = [(1024, .init(width: 125, height: 22)), 
         for m in [NotchVM.Mode.drop, .snap] { vm.mode = m; #expect(vm.size.width <= w - 40) }
         vm.mode = .open
         // The smallest 13 inch scale is 665 points high.
-        for m in ModuleID.allCases { vm.module = m; #expect(vm.size.width <= w - 40 && vm.size.height <= min(NotchVM.panelSize.height, 500)) }
+        for m in ModuleID.allCases { vm.module = m; let s = vm.size; #expect(s.width <= w - 40); #expect(s.height <= 440) }
     }
 }

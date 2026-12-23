@@ -15,6 +15,6 @@ swift test --scratch-path .build/tests ${X[@]+"${X[@]}"} "$@" 2>&1 | tee "$LOG"
 R=$?
 # On GitHub, show the reason on the run's page, where it can be read without signing in.
 if [[ $R != 0 && -n "${GITHUB_ACTIONS:-}" ]]; then
-  grep -E "recorded an issue|error:|Fatal error" "$LOG" | head -10 | sed 's/^/::error::/'
+  grep -E "recorded an issue|error:|Fatal error|expanded code originates here" "$LOG" | sort -u | head -10 | sed 's/^/::error::/'
 fi
 exit $R
