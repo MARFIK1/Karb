@@ -37,6 +37,8 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         panel.isReleasedWhenClosed = false
         panel.animationBehavior = .none
         panel.hidesOnDeactivate = false
+        // Karb is almost never the active app, and macOS hides tooltips of inactive ones.
+        panel.allowsToolTipsWhenApplicationIsInactive = true
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.ignoresMouseEvents = true
         panel.appearance = NSAppearance(named: .darkAqua)

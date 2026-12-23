@@ -19,6 +19,7 @@ import Testing
         var at = away
         n.pointer = { at }
         #expect(n.panel.ignoresMouseEvents)
+        #expect(n.panel.allowsToolTipsWhenApplicationIsInactive)
 
         // A quick pass over the notch must not open it.
         at = notch; n.mouseMoved(at); at = away; n.mouseMoved(at); await wait(0.4)
@@ -79,6 +80,15 @@ import Testing
         #expect(await until { Prefs.shared.enabledModules.prefix(3) == [tabs[1], tabs[2], tabs[0]] })
         try await drag(firstWidget, by: width / 2)
         #expect(await until { Prefs.shared.currentProfile.slots == [slots[1], slots[2], slots[0], slots[3]] })
+
+        // Letting go of a dragged icon must not open its module, but a plain click still does.
+        n.vm.module = .dashboard; await wait(0.3)
+        try await drag(firstTab, by: 36)
+        #expect(await until { Prefs.shared.enabledModules.prefix(3) == [tabs[2], tabs[1], tabs[0]] })
+        #expect(n.vm.module == .dashboard)
+        try await drag(firstTab, by: 0)
+        #expect(await until { n.vm.module == tabs[2] })
+        n.vm.module = .dashboard; await wait(0.3)
 
         // Leaving with the mouse must not close it halfway through.
         n.pointer = { NSPoint(x: f.midX, y: f.minY - 200) }

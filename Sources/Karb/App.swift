@@ -50,6 +50,9 @@ import SwiftUI
         NotchManager.shared.start()
     }
 
+    /// Opening Karb again while it runs would otherwise seem to do nothing.
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { SettingsWindow.show(); return false }
+
     private func startServices() {
         CalendarService.shared.start(); TodoStore.shared.start(); NotesStore.shared.start(); ShelfStore.shared.start()
         MediaService.shared.start(); ScreenTimeService.shared.start(); HealthService.shared.start(); HUDService.shared.start()

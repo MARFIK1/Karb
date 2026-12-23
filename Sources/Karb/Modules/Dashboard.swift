@@ -54,7 +54,8 @@ extension View {
         return offset(x: x)
             .zIndex(d?.from == i ? 1 : 0)
             .animation(d == nil || d?.from == i ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: x)
-            .simultaneousGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
+            // A higher priority than the button underneath, so letting go of a dragged icon does not click it.
+            .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
                 .onChanged { drag.wrappedValue = RowDrag(from: i, dx: $0.translation.width) }
                 .onEnded { v in
                     let to = RowDrag(from: i, dx: v.translation.width).target(count, step)
@@ -141,7 +142,12 @@ struct WeatherWidget: View {
 struct EventsWidget: View {
     @ObservedObject private var c = CalendarService.shared
     var body: some View {
-        if !c.access { PillButton(title: tr("Allow access")) { c.requestEvents() } } else {
+        if !c.access {
+            VStack(spacing: 7) {
+                Text(tr("Your next events, kept on this Mac.")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
+                PillButton(title: tr("Allow access")) { c.requestEvents() }
+            }
+        } else {
             let e = Array(c.upcoming.prefix(3))
             if e.isEmpty { Text(tr("Nothing planned.")).dim() } else { ViewThatFits(in: .vertical) {
                 // As many as fit whole; the rest are in the calendar.
@@ -265,7 +271,7 @@ struct MirrorWidget: View {
     @State private var on = false
     var body: some View {
         ZStack {
-            if on { CameraPreview() } else { VStack(spacing: 6) { Image(systemName: "web.camera").font(.system(size: 22)).foregroundStyle(.white.opacity(0.6)); Text(tr("Mirror")).dim() } }
+            if on { CameraPreview() } else { VStack(spacing: 6) { Image(systemName: "web.camera").font(.system(size: 22)).foregroundStyle(.white.opacity(0.6)); Text(tr("Mirror")).dim(); Text(tr("Click to use the camera. Nothing is recorded.")).font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center) }.padding(.horizontal, 10) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
         .onTapGesture {

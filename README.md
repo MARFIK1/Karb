@@ -103,9 +103,8 @@ To add something to the island: a case in `IslandItem` with a name, icon and wid
 See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Hold something colorful at the camera for a second and the notch takes its color. Karb reads the True Tone light sensor for
-this, not the camera, and stores nothing. When something covers the sensor in a lit room, the
-screen lights it up for a moment to read it. In a dark room choose "Scan a color" from the notch's right-click menu: the screen
-then lights the object for a few seconds. Settings → General has three modes: live, the last saved color
+this, not the camera, and stores nothing. In a dark room choose "Scan a color" from the notch's right-click menu: the screen
+then lights the object for a few seconds. In Settings you can also let the screen light things up by itself. Settings → General has three modes: live, the last saved color
 (which you can also pick by hand), or all black.
 
 These private parts of macOS are used: SkyLight to show the music card above the lock screen and to notice full-screen apps, IOKit's HID events for the

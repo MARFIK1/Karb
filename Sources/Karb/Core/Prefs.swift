@@ -41,7 +41,7 @@ struct PrefsData: Codable {
     /// The last colour that was read or picked; empty when there is none.
     var frameColor = ""
     /// Light the object with the screen when something covers the sensor in a lit room.
-    var ambientLight = true
+    var ambientLight = false
     /// Seconds; 0 keeps the colour until another one is shown.
     var liveKeep = 60
     var widthScale = 1.0
@@ -187,6 +187,8 @@ struct PrefsData: Codable {
 
     var enabledModules: [ModuleID] { d.moduleOrder.filter { !d.disabledModules.contains($0) } }
     func isOn(_ m: ModuleID) -> Bool { !d.disabledModules.contains(m) }
+    /// Time in apps is counted only while something can show it.
+    var countsScreenTime: Bool { d.screenTimeOn && (isOn(.screenTime) || d.profiles.contains { $0.slots.contains(.screenTime) }) }
     var accent: Color { Color(hex: d.accentHex) }
 
     func editSlots(_ f: (inout [WidgetID]) -> Void) {

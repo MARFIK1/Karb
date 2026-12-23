@@ -57,7 +57,7 @@ struct LiveItem: Identifiable, Equatable {
         if p.d.liveMedia, p.isOn(.media), m.playing, m.onIsland, !p.d.musicIsland.isEmpty { out.append(LiveItem(id: "media", kind: .media)) }
         if p.d.livePomodoro, p.isOn(.pomodoro), pomo.running { out.append(LiveItem(id: "pomodoro", kind: .pomodoro)) }
         if p.d.liveCalendar, p.isOn(.calendar), let e = CalendarService.shared.next, e.start.timeIntervalSinceNow < Double(p.d.liveCalendarMinutes) * 60 {
-            out.append(LiveItem(id: "event", kind: .event(e)))
+            out.append(LiveItem(id: "event", kind: .event(e), below: e.title.isEmpty ? nil : e.title))
         }
         return out
     }

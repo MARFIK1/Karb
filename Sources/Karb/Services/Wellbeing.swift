@@ -98,7 +98,7 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
             Task { @MainActor in
                 guard let self else { return }
                 self.count()
-                if id != self.current, Prefs.shared.d.screenTimeOn { self.today.switches += 1 }
+                if id != self.current, Prefs.shared.countsScreenTime { self.today.switches += 1 }
                 self.current = id
             }
         }
@@ -124,7 +124,7 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
         last = now
         if now.dayKey != day { flush(); day = now.dayKey; today = UsageDay() }
         // Long gaps mean the Mac slept.
-        guard Prefs.shared.d.screenTimeOn, !locked, dt > 0, dt < 60, Self.idleSeconds < 120,
+        guard Prefs.shared.countsScreenTime, !locked, dt > 0, dt < 60, Self.idleSeconds < 120,
               let id = current, !Prefs.shared.d.screenTimeExcluded.contains(id) else { return }
         today.apps[id, default: 0] += dt
         today.hours[Calendar.current.component(.hour, from: now)] += dt

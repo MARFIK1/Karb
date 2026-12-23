@@ -50,7 +50,6 @@
 "Artist" = "Wykonawca";
 "Automation" = "Automatyzacja";
 "Back to black" = "Wróć do czerni";
-"Battery levels" = "Poziom baterii";
 "Battery" = "Bateria";
 "Bluetooth connections" = "Połączenia Bluetooth";
 "Bluetooth" = "Bluetooth";
@@ -84,6 +83,7 @@
 "Clear sky" = "Bezchmurnie";
 "Clear the shelf" = "Wyczyść półkę";
 "Clear" = "Wyczyść";
+"Click to use the camera. Nothing is recorded." = "Kliknij, aby włączyć kamerę. Nic się nie nagrywa.";
 "Clock and battery" = "Zegar i bateria";
 "Clock" = "Zegar";
 "Close" = "Zamknij";
@@ -92,6 +92,7 @@
 "Color around the notch" = "Kolor wokół notcha";
 "Connect" = "Połącz";
 "Connected" = "Połączono";
+"Controls Spotify and Apple Music" = "Steruje Spotify i Apple Music";
 "Convert image" = "Konwertuj";
 "Convert images to" = "Konwertuj obrazy na";
 "Converted: %d" = "Przekonwertowano: %d";
@@ -182,6 +183,7 @@
 "Keep deleted tasks for %d days" = "Przechowuj usunięte zadania przez %d dni";
 "Keep open" = "Nie zamykaj";
 "Keep the color" = "Zachowaj kolor";
+"Keeps your tasks the same here and in Reminders" = "Te same zadania tutaj i w Przypomnieniach";
 "Keyboard shortcuts" = "Skróty klawiszowe";
 "Language" = "Język";
 "Large" = "Duży";
@@ -224,6 +226,7 @@
 "Move up" = "Przesuń w górę";
 "Moved to Trash" = "Przeniesiono do Kosza";
 "Movement break" = "Przerwa na ruch";
+"Moves windows into layouts and collects notifications" = "Układa okna i zbiera powiadomienia";
 "Music and videos from your browser appear here on their own. For covers from Spotify or Apple Music, connect them; macOS will ask for permission." = "Muzyka i filmy z przeglądarki pojawią się tu same. Aby widzieć okładki ze Spotify lub Apple Music, połącz je; macOS poprosi o zgodę.";
 "Music bars" = "Słupki muzyki";
 "Music on the lock screen" = "Muzyka na ekranie blokady";
@@ -347,6 +350,8 @@
 "Show the notch on" = "Pokazuj notch na";
 "Show the title when the track changes" = "Pokazuj tytuł przy zmianie utworu";
 "Show your events in the notch. They stay on this Mac." = "Zobacz wydarzenia w notchu. Zostają na tym Macu.";
+"Shows connected devices and their batteries" = "Pokazuje podłączone urządzenia i ich baterie";
+"Shows your next events. They stay on this Mac." = "Pokazuje najbliższe wydarzenia. Zostają na tym Macu.";
 "Skip" = "Pomiń";
 "Sleep timer" = "Wyłącznik czasowy";
 "Sleeps at %@" = "Uśpienie o %@";
@@ -356,7 +361,6 @@
 "Snooze the notch" = "Uśpij notch";
 "Snow" = "Śnieg";
 "Social" = "Społeczność";
-"Spotify and Apple Music" = "Spotify i Apple Music";
 "Stand up and walk around" = "Wstań i przejdź się";
 "Start or pause Pomodoro" = "Uruchom lub wstrzymaj Pomodoro";
 "Start or pause" = "Uruchom lub wstrzymaj";
@@ -374,7 +378,6 @@
 "System Monitor" = "Monitor systemu";
 "System notices" = "Komunikaty systemowe";
 "System" = "Systemowy";
-"Task sync" = "Synchronizacja zadań";
 "Tasks" = "Zadania";
 "The day is done" = "Dzień dobiegł końca";
 "The obstacle is the way." = "Przeszkoda jest drogą.";
@@ -434,11 +437,11 @@
 "Widget %d" = "Widżet %d";
 "Width on screens without a notch" = "Szerokość na ekranach bez notcha";
 "Width" = "Szerokość";
-"Window snap and notifications" = "Przyciąganie okien i powiadomienia";
 "Window snap" = "Przyciąganie okien";
 "With progress" = "Z paskiem postępu";
 "Work" = "Praca";
 "Working" = "Pracuje";
+"Your next events, kept on this Mac." = "Twoje najbliższe wydarzenia, tylko na tym Macu.";
 "Your turn" = "Twoja kolej";
 "Zip" = "Spakuj";
 "feels like %d°" = "odczuwalna %d°";

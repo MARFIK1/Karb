@@ -374,11 +374,11 @@ struct PermissionsPane: View {
     @State private var ax = AX.trusted
     var body: some View {
         Section {
-            row(tr("Accessibility"), tr("Window snap and notifications"), ax) { AX.prompt() }
-            row(tr("Calendar"), tr("Events"), c.access) { c.requestEvents() }
-            row(tr("Reminders"), tr("Task sync"), c.remindersAccess) { TodoStore.shared.enableSync() }
-            row(tr("Bluetooth"), tr("Battery levels"), b.allowed) { b.enable() }
-            row(tr("Automation"), tr("Spotify and Apple Music"), prefs.d.mediaConnected && MediaService.shared.error == nil) { MediaService.shared.connect() }
+            row(tr("Accessibility"), tr("Moves windows into layouts and collects notifications"), ax) { AX.prompt() }
+            row(tr("Calendar"), tr("Shows your next events. They stay on this Mac."), c.access) { c.requestEvents() }
+            row(tr("Reminders"), tr("Keeps your tasks the same here and in Reminders"), c.remindersAccess) { TodoStore.shared.enableSync() }
+            row(tr("Bluetooth"), tr("Shows connected devices and their batteries"), b.allowed) { b.enable() }
+            row(tr("Automation"), tr("Controls Spotify and Apple Music"), prefs.d.mediaConnected && MediaService.shared.error == nil) { MediaService.shared.connect() }
         } footer: { Text(tr("Everything is optional. A feature without permission simply stays off.")) }
         .task { while !Task.isCancelled { ax = AX.trusted; try? await Task.sleep(for: .seconds(1)) } }
     }

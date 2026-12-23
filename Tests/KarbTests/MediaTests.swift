@@ -111,3 +111,18 @@ extension NotchBehaviour {
         #expect(s.track?.title == "Song" && s.onIsland)
     }
 }
+
+extension NotchBehaviour {
+    @Test func screenTimeCountsOnlyWhereItShows() {
+        let before = Prefs.shared.d
+        defer { Prefs.shared.d = before }
+        Prefs.shared.d = PrefsData()
+        #expect(Prefs.shared.countsScreenTime)
+        Prefs.shared.setModule(.screenTime, on: false)
+        #expect(!Prefs.shared.countsScreenTime)
+        Prefs.shared.d.profiles[0].slots[0] = .screenTime
+        #expect(Prefs.shared.countsScreenTime)
+        Prefs.shared.d.screenTimeOn = false
+        #expect(!Prefs.shared.countsScreenTime)
+    }
+}

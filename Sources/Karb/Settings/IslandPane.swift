@@ -5,6 +5,8 @@ struct IslandPane: View {
     @ObservedObject private var prefs = Prefs.shared
     @State private var music = true
     @State private var full: IslandZone?
+    /// Boxes and items with something dragged over them.
+    @State private var over: Set<String> = []
 
     private var layout: IslandLayout { music ? prefs.d.musicIsland : prefs.d.idleIsland }
     private func update(_ f: (inout IslandLayout) -> Void) {
@@ -14,6 +16,7 @@ struct IslandPane: View {
         var fits = true
         update { fits = $0.move(i, to: z, before: o) }
         full = fits ? nil : z
+        over = []
     }
 
     var body: some View {
@@ -62,19 +65,27 @@ struct IslandPane: View {
 
     private func items(_ z: IslandZone?) -> [IslandItem] { z.map { layout[$0] } ?? IslandItem.allCases.filter { !layout.all.contains($0) && (music || !$0.isMusic) } }
 
+    private static func key(_ z: IslandZone?) -> String { "box " + (z?.rawValue ?? "unused") }
+    private func track(_ k: String, _ on: Bool) { if on { over.insert(k) } else { over.remove(k) } }
+
     private func zone(_ z: IslandZone?, _ title: String) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        let lit = over.contains(Self.key(z)) || items(z).contains { over.contains($0.rawValue) }
+        return VStack(alignment: .leading, spacing: 5) {
             Text(title).font(.caption).foregroundStyle(.secondary)
             FlowLayout(spacing: 5) { ForEach(items(z)) { chip($0, z) } }.frame(maxWidth: .infinity, minHeight: 24, alignment: .topLeading)
         }
         .padding(8).frame(maxWidth: .infinity, alignment: .topLeading)
         .background(.quaternary.opacity(z == nil ? 0.35 : 0.7), in: RoundedRectangle(cornerRadius: 9))
-        .overlay { if z != nil { RoundedRectangle(cornerRadius: 9).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(.tertiary) } }
+        .overlay {
+            if lit { RoundedRectangle(cornerRadius: 9).fill(prefs.accent.opacity(0.16)).strokeBorder(prefs.accent, lineWidth: 2).allowsHitTesting(false) }
+            else if z != nil { RoundedRectangle(cornerRadius: 9).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(.tertiary) }
+        }
+        .animation(.easeOut(duration: 0.12), value: lit)
         .contentShape(Rectangle())
         .dropDestination(for: String.self) { s, _ in
             guard let i = s.first.flatMap(IslandItem.init) else { return false }
             place(i, z); return true
-        }
+        } isTargeted: { track(Self.key(z), $0) }
     }
 
     private func chip(_ i: IslandItem, _ z: IslandZone?) -> some View {
@@ -85,7 +96,7 @@ struct IslandPane: View {
             .dropDestination(for: String.self) { s, _ in
                 guard let d = s.first.flatMap(IslandItem.init) else { return false }
                 place(d, z, before: z == nil ? nil : i); return true
-            }
+            } isTargeted: { track(i.rawValue, $0) }
             .contextMenu {
                 Button(tr("Left")) { place(i, .left) }
                 Button(tr("Right")) { place(i, .right) }
