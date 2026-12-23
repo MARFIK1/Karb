@@ -83,7 +83,8 @@ and the translation server you choose.
 
 Answering Claude Code from the notch is off until you turn it on in Settings → AI Coding. That adds a `PermissionRequest`
 hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`). The hook talks to Karb over a socket only
-your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual.
+your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual. When you answer in Claude
+Code instead, Karb sees that in the session's transcript and takes the question down.
 
 Local builds are signed ad hoc, so macOS may forget permissions after a rebuild. If Accessibility looks enabled but does
 nothing, remove Karb from the list in System Settings and add it again. Set `SIGN_ID` to sign with your own certificate.

@@ -138,3 +138,55 @@ private let builtApp = URL(fileURLWithPath: #filePath).deletingLastPathComponent
     p.terminate()
     #expect(await until { c.pending.isEmpty })
 }
+
+private let day = "2026-01-02T10:00:"
+private func stamp(_ s: Int) -> String { "\(day)\(String(format: "%02d", s)).000Z" }
+private func use(_ id: String, _ cmd: String, _ s: Int) -> String { #"{"type":"assistant","timestamp":"\#(stamp(s))","message":{"content":[{"type":"tool_use","id":"\#(id)","name":"Bash","input":{"command":"\#(cmd)","timeout":5}}]}}"# + "\n" }
+private func result(_ id: String, _ s: Int) -> String { #"{"type":"user","timestamp":"\#(stamp(s))","message":{"content":[{"type":"tool_result","tool_use_id":"\#(id)","content":"x"}]}}"# + "\n" }
+private func started(_ id: String, _ s: Int) -> String { #"{"type":"call-started","timestamp":"\#(stamp(s))","toolUseId":"\#(id)","name":"Bash","input":{"timeout":5,"command":"ls"}}"# + "\n" }
+
+@Test func answersGivenInClaudeCodeAreNoticed() throws {
+    let f = try tempFile("session.jsonl")
+    defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+    let q = try JSONSerialization.data(withJSONObject: ["tool_name": "Bash", "tool_input": ["command": "ls", "timeout": 5] as [String: Any], "transcript_path": f.path])
+    let asked = try Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(stamp(30))
+    func add(_ s: String) throws { let h = try FileHandle(forWritingTo: f); try h.seekToEnd(); try h.write(contentsOf: Data(s.utf8)); try h.close() }
+    func fresh(_ s: String) throws -> AnsweredElsewhere { try Data(s.utf8).write(to: f); return try #require(AnsweredElsewhere(q, asked: asked)) }
+
+    // The same command from earlier, and other commands, say nothing about this question.
+    var found: Bool, w = try fresh(use("old", "ls", 1) + result("old", 2))
+    found = w.check(); #expect(!found)
+    try add(use("other", "pwd", 29) + use("now", "ls", 30)); found = w.check(); #expect(!found)
+    try add(result("other", 31)); found = w.check(); #expect(!found)
+    // A line that is only half written waits for its other half.
+    let r = result("now", 40)
+    try add(String(r.prefix(60))); found = w.check(); #expect(!found)
+    try add(String(r.dropFirst(60))); found = w.check(); #expect(found)
+
+    // An allowed command that is still running counts too.
+    w = try fresh(use("now", "ls", 30)); found = w.check(); #expect(!found)
+    try add(started("now", 35)); found = w.check(); #expect(found)
+
+    // Two identical calls: the question stays until both went on.
+    w = try fresh(use("a", "ls", 30) + use("b", "ls", 30) + result("a", 33)); found = w.check(); #expect(!found)
+    try add(result("b", 34)); found = w.check(); #expect(found)
+
+    #expect(AnsweredElsewhere(question()) == nil) // no transcript
+}
+
+@MainActor @Test func answeringInClaudeCodeClosesTheQuestion() async throws {
+    let f = try tempFile("s"), t = f.deletingLastPathComponent().appendingPathComponent("t.jsonl"), c = PermissionCenter()
+    defer { try? FileManager.default.removeItem(at: f.deletingLastPathComponent()) }
+    func line(_ s: String) -> Data { Data(s.replacingOccurrences(of: #""timestamp":"[^"]*""#, with: "\"timestamp\":\"\(Date.now.formatted(Date.ISO8601FormatStyle(includingFractionalSeconds: true)))\"", options: .regularExpression).utf8) }
+    try line(use("now", "ls", 0)).write(to: t)
+    c.start(path: f.path)
+    defer { c.stop() }
+    let q = try JSONSerialization.data(withJSONObject: ["hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": ["command": "ls", "timeout": 5] as [String: Any], "transcript_path": t.path])
+    let ask = asked(q, f.path)
+    try #require(await until { c.pending.count == 1 })
+    try? await Task.sleep(for: .seconds(1.3))
+    #expect(c.pending.count == 1)
+    try (Data(contentsOf: t) + line(result("now", 0))).write(to: t)
+    #expect(await until { c.pending.isEmpty })
+    #expect(await ask.value == nil) // nothing was decided
+}

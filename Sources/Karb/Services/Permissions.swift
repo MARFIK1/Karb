@@ -150,6 +150,7 @@ struct PermissionAsk: Identifiable, Equatable {
     private var clients: [UUID: Int32] = [:]
     private var listener: DispatchSourceRead?
     private var expiry: [UUID: Task<Void, Never>] = [:]
+    private var watchers: [UUID: Task<Void, Never>] = [:]
     var onAsk: ((PermissionAsk) -> Void)?
     /// False while the notch cannot be seen; questions then go straight back to Claude Code.
     var canShow: () -> Bool = { true }
@@ -192,7 +193,7 @@ struct PermissionAsk: Identifiable, Equatable {
 
     nonisolated private static func serve(_ c: Int32, _ center: PermissionCenter?) {
         guard let d = LocalSocket.receive(c), let ask = PermissionAsk(d) else { close(c); return }
-        let taken = DispatchQueue.main.sync { MainActor.assumeIsolated { center?.add(ask, c) ?? false } }
+        let taken = DispatchQueue.main.sync { MainActor.assumeIsolated { center?.add(ask, c, d) ?? false } }
         guard taken else { close(c); return }
         // The hook sends nothing more, so this returns once it is gone: answered elsewhere or cancelled.
         var b: UInt8 = 0
@@ -201,13 +202,19 @@ struct PermissionAsk: Identifiable, Equatable {
         close(c)
     }
 
-    private func add(_ ask: PermissionAsk, _ fd: Int32) -> Bool {
+    private func add(_ ask: PermissionAsk, _ fd: Int32, _ question: Data) -> Bool {
         guard canShow() else { return false }
         clients[ask.id] = fd
         withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) { pending.append(ask) }
         expiry[ask.id] = Task { [weak self] in
             try? await Task.sleep(for: .seconds(Self.patience))
             if !Task.isCancelled { self?.answer(ask.id, .pass) }
+        }
+        watchers[ask.id] = Task { [weak self] in
+            // Off the main thread, because transcripts can be large.
+            let look = Task.detached(priority: .utility) { await AnsweredElsewhere.wait(for: question) }
+            let answered = await withTaskCancellationHandler { await look.value } onCancel: { look.cancel() }
+            if answered, !Task.isCancelled { self?.answer(ask.id, .pass) }
         }
         onAsk?(ask)
         return true
@@ -216,6 +223,7 @@ struct PermissionAsk: Identifiable, Equatable {
     private func forget(_ id: UUID) {
         clients[id] = nil
         expiry.removeValue(forKey: id)?.cancel()
+        watchers.removeValue(forKey: id)?.cancel()
         withAnimation { pending.removeAll { $0.id == id } }
     }
 

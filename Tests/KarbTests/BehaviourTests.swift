@@ -45,8 +45,8 @@ import Testing
         at = away; n.mouseMoved(at); await wait(0.6)
         #expect(n.vm.mode == .open)
         n.vm.pinned = false
-        n.mouseMoved(at)
-        #expect(await until { n.vm.mode == .closed && n.panel.ignoresMouseEvents })
+        // Karb looks at the pointer all the time while open; a real button held down only delays closing.
+        #expect(await until { n.mouseMoved(at); return n.vm.mode == .closed && n.panel.ignoresMouseEvents })
     }
 
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func draggingRearrangesIconsAndWidgetsOnlyWhileCustomizing() async throws {
