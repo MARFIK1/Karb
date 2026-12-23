@@ -18,13 +18,14 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .shortcuts: tr("Keyboard shortcuts")
         case .focus: tr("Time and health")
         case .weather: tr("Weather")
-        case .ai: tr("AI Coding")
+        case .ai: "Claude Code"
         case .code: tr("Code Reviews")
         case .translation: tr("Translation")
         case .permissions: tr("Permissions")
         case .about: tr("About")
         }
     }
+    var forDevelopers: Bool { self == .ai || self == .code }
     var icon: String {
         switch self {
         case .general: "gearshape"
@@ -73,9 +74,10 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
 struct SettingsView: View {
     @Binding var pane: SettingsPane
+    @ObservedObject private var prefs = Prefs.shared
     var body: some View {
         NavigationSplitView {
-            List(SettingsPane.allCases, selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) { p in Label(p.title, systemImage: p.icon).tag(p) }
+            List(SettingsPane.allCases.filter { prefs.d.developerMode || !$0.forDevelopers }, selection: Binding(get: { pane }, set: { if let p = $0 { pane = p } })) { p in Label(p.title, systemImage: p.icon).tag(p) }
                 .navigationSplitViewColumnWidth(200)
         } detail: {
             PaneView(pane: pane).navigationTitle(pane.title)
@@ -195,6 +197,12 @@ struct GeneralPane: View {
             })) { Text(tr("System")).tag("system"); Text("English").tag("en"); Text("Polski").tag("pl") }
             if restart { LabeledContent(tr("Restart Karb to change the language.")) { Button(tr("Restart")) { AppDelegate.relaunch() } } }
         }
+        Section {
+            Toggle(isOn: Binding(get: { prefs.d.developerMode }, set: { on in withAnimation { prefs.setDeveloperMode(on) } })) {
+                Text(tr("Programming tools"))
+                Text(tr("Adds Claude Code sessions and code reviews from GitHub and GitLab."))
+            }
+        }
         Section(tr("Opening")) {
             Toggle(tr("Open when the pointer is over the notch"), isOn: $prefs.d.openOnHover)
             LabeledContent(tr("Delay before opening")) { Slider(value: $prefs.d.hoverDelay, in: 0...1); Text(String(format: "%.2f s", prefs.d.hoverDelay)).monospacedDigit().frame(width: 50) }
@@ -223,7 +231,7 @@ struct GeneralPane: View {
 struct ModulesPane: View {
     @ObservedObject private var prefs = Prefs.shared
     var body: some View {
-        Section { ForEach(prefs.d.moduleOrder) { m in
+        Section { ForEach(prefs.availableModules) { m in
             HStack {
                 Toggle(isOn: Binding(get: { prefs.isOn(m) }, set: { prefs.setModule(m, on: $0) })) { Label(m.title, systemImage: m.icon) }
                 Button { move(m, -1) } label: { Image(systemName: "chevron.up") }.buttonStyle(.borderless).accessibilityLabel(tr("Move up"))
@@ -232,8 +240,10 @@ struct ModulesPane: View {
         } } footer: { Text(tr("The order here is the order of icons in the notch.")) }
     }
     private func move(_ m: ModuleID, _ d: Int) {
-        guard let i = prefs.d.moduleOrder.firstIndex(of: m), prefs.d.moduleOrder.indices.contains(i + d) else { return }
-        withAnimation { prefs.d.moduleOrder.swapAt(i, i + d) }
+        // Swaps places with the neighbour in this list, which can leave modules out.
+        let shown = prefs.availableModules, all = prefs.d.moduleOrder
+        guard let i = shown.firstIndex(of: m), shown.indices.contains(i + d), let a = all.firstIndex(of: m), let b = all.firstIndex(of: shown[i + d]) else { return }
+        withAnimation { prefs.d.moduleOrder.swapAt(a, b) }
     }
 }
 

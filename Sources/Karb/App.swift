@@ -206,9 +206,9 @@ import SwiftUI
         }
         if want("module") {
         vm.mode = .open
-        for m in ModuleID.allCases { vm.module = m; await shot("module-\(m.rawValue)", height: vm.size.height + 30) }
-        PermissionCenter.shared.loadDemo(Self.ask); vm.module = .aiCoding; await shot("module-permission", height: vm.size.height + 30); PermissionCenter.shared.clearDemo()
-        vm.module = .dashboard
+        for m in ModuleID.allCases { Prefs.shared.d.developerMode = m.forDevelopers; vm.module = m; await shot("module-\(m.rawValue)", height: vm.size.height + 30) }
+        Prefs.shared.d.developerMode = true; PermissionCenter.shared.loadDemo(Self.ask); vm.module = .aiCoding; await shot("module-permission", height: vm.size.height + 30); PermissionCenter.shared.clearDemo()
+        Prefs.shared.d.developerMode = false; vm.module = .dashboard
         vm.arranging = true; await shot("dashboard-arranging", height: vm.size.height + 30); vm.arranging = false
         Prefs.shared.d.profiles[0].slots = [.weather, .tasks, .pomodoro, .system]; await shot("dashboard-2", height: 260)
         Prefs.shared.d.profiles[0].slots = [.health, .dayProgress, .screenTime, .quote]; await shot("dashboard-3", height: 260)

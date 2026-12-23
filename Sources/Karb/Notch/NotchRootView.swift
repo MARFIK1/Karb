@@ -293,7 +293,7 @@ struct TabStrip: View {
                 .reorderable(vm.arranging, i, prefs.enabledModules.count, step: 35, $drag) { prefs.moveModule($0, $1) }
                 .contextMenu { Button(tr("Hide %@", m.title)) { prefs.setModule(m, on: false); if vm.module == m, let f = prefs.enabledModules.first { vm.select(f) } } }
             }
-            let hidden = prefs.d.moduleOrder.filter { !prefs.isOn($0) }
+            let hidden = prefs.availableModules.filter { !prefs.isOn($0) }
             if vm.arranging, !hidden.isEmpty {
                 Menu { ForEach(hidden) { m in Button { prefs.setModule(m, on: true) } label: { Label(m.title, systemImage: m.icon) } } } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28, height: 24).accessibilityLabel(tr("Add a module"))

@@ -13,7 +13,6 @@
 "10 seconds" = "10 sekund";
 "A free, open source control center for the notch. No account, no tracking, no trial." = "Darmowe, otwarte centrum sterowania w notchu. Bez konta, bez śledzenia, bez okresu próbnego.";
 "A read-only token is enough. Tokens are kept in the macOS Keychain." = "Wystarczy token tylko do odczytu. Tokeny są przechowywane w pęku kluczy macOS.";
-"AI Coding" = "Sesje AI";
 "API key" = "Klucz API";
 "About" = "O programie";
 "Accent color" = "Kolor akcentu";
@@ -30,6 +29,7 @@
 "Add profile" = "Dodaj profil";
 "Added to the shelf" = "Dodano na półkę";
 "Address" = "Adres";
+"Adds Claude Code sessions and code reviews from GitHub and GitLab." = "Dodaje sesje Claude Code i przeglądy kodu z GitHuba i GitLaba.";
 "AirDrop is not available." = "AirDrop jest niedostępny.";
 "All clear." = "Wszystko zrobione.";
 "All day" = "Cały dzień";
@@ -264,6 +264,7 @@
 "On battery" = "Na baterii";
 "On" = "Wł.";
 "Only music, without videos and clips" = "Tylko muzyka, bez filmów i klipów";
+"Open Claude" = "Otwórz Claude";
 "Open Settings" = "Otwórz Ustawienia";
 "Open System Settings" = "Otwórz Ustawienia systemowe";
 "Open in a window" = "Otwórz w oknie";
@@ -291,6 +292,7 @@
 "Previous module" = "Poprzedni moduł";
 "Previous month" = "Poprzedni miesiąc";
 "Previous" = "Poprzedni";
+"Programming tools" = "Narzędzia dla programistów";
 "Progress and times" = "Postęp i czas";
 "Quick note" = "Szybka notatka";
 "Quick toggles" = "Szybkie przełączniki";

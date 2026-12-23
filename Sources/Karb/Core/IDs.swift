@@ -26,7 +26,7 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .health: tr("Health")
         case .weather: tr("Weather")
         case .notifications: tr("Notifications")
-        case .aiCoding: tr("AI Coding")
+        case .aiCoding: "Claude Code"
         case .codeHosting: tr("Code Reviews")
         case .translation: tr("Translation")
         case .shelf: tr("Shelf")
@@ -56,6 +56,9 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
         case .system: "cpu"
         }
     }
+
+    /// Shown only with the programming tools turned on.
+    var forDevelopers: Bool { self == .aiCoding || self == .codeHosting }
 
     /// Height of the module's content area inside the expanded notch.
     var contentHeight: CGFloat {

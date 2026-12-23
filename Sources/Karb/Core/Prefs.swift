@@ -26,6 +26,8 @@ struct PrefsData: Codable {
     // General
     var moduleOrder = ModuleID.allCases
     var disabledModules: [ModuleID] = []
+    /// Adds the modules and settings that only programmers need.
+    var developerMode = false
     var defaultModule: ModuleID = .dashboard
     var rememberLastModule = false
     var openOnHover = true
@@ -185,8 +187,17 @@ struct PrefsData: Codable {
         UserDefaults.standard.set(raw, forKey: key)
     }
 
-    var enabledModules: [ModuleID] { d.moduleOrder.filter { !d.disabledModules.contains($0) } }
-    func isOn(_ m: ModuleID) -> Bool { !d.disabledModules.contains(m) }
+    /// Everything there is to choose from, hidden or not.
+    var availableModules: [ModuleID] { d.moduleOrder.filter { d.developerMode || !$0.forDevelopers } }
+    var enabledModules: [ModuleID] { d.moduleOrder.filter(isOn) }
+    func isOn(_ m: ModuleID) -> Bool { !d.disabledModules.contains(m) && (d.developerMode || !m.forDevelopers) }
+    func setDeveloperMode(_ on: Bool) {
+        d.developerMode = on
+        // Turning the tools on should always show them, even ones hidden earlier.
+        if on { d.disabledModules.removeAll(where: \.forDevelopers) }
+        // Without the ordinary modules nothing would be left to show.
+        if enabledModules.isEmpty { d.disabledModules.removeAll { $0 == .dashboard } }
+    }
     /// Time in apps is counted only while something can show it.
     var countsScreenTime: Bool { d.screenTimeOn && (isOn(.screenTime) || d.profiles.contains { $0.slots.contains(.screenTime) }) }
     var accent: Color { Color(hex: d.accentHex) }
@@ -249,6 +260,8 @@ extension PrefsData {
             out = decode(dict)
         }
         var result = out ?? PrefsData()
+        // From before the switch existed: whoever still shows these modules keeps them.
+        if saved["developerMode"] == nil { result.developerMode = ModuleID.allCases.contains { $0.forDevelopers && !result.disabledModules.contains($0) } }
         for m in ModuleID.allCases where !result.moduleOrder.contains(m) { result.moduleOrder.append(m) }
         return result
     }

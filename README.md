@@ -49,7 +49,8 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 | Media | Browsers, Spotify, Apple Music and other players: title, seeking, transport, synced lyrics from LRCLIB; covers for Spotify and Apple Music; a music card on the lock screen |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
-| Work | Claude Code sessions with allow and deny buttons, GitHub and GitLab reviews, translation with Apple, Ollama or OpenAI |
+| Translation | With Apple, Ollama or OpenAI |
+| Programming tools (off at first) | Claude Code sessions with allow and deny buttons, GitHub and GitLab reviews |
 | Files | Shelf, and drop actions: AirDrop, zip, unzip, convert, copy, move, iCloud Drive, open, trash |
 | Windows | Drag a window to the top and drop it on one of 15 layouts |
 | System | CPU, memory, storage, network, battery, Bluetooth battery levels, volume and brightness notices |
@@ -81,7 +82,8 @@ Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain.
 the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), code reviews,
 and the translation server you choose.
 
-Answering Claude Code from the notch is off until you turn it on in Settings → AI Coding. That adds a `PermissionRequest`
+Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.
+Answering Claude Code from the notch is off until you turn it on in Settings → Claude Code. That adds a `PermissionRequest`
 hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`). The hook talks to Karb over a socket only
 your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual. When you answer in Claude
 Code instead, Karb sees that in the session's transcript and takes the question down.

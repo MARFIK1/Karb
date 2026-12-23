@@ -13,7 +13,6 @@
 "10 seconds" = "10 seconds";
 "A free, open source control center for the notch. No account, no tracking, no trial." = "A free, open source control center for the notch. No account, no tracking, no trial.";
 "A read-only token is enough. Tokens are kept in the macOS Keychain." = "A read-only token is enough. Tokens are kept in the macOS Keychain.";
-"AI Coding" = "AI Coding";
 "API key" = "API key";
 "About" = "About";
 "Accent color" = "Accent color";
@@ -30,6 +29,7 @@
 "Add profile" = "Add profile";
 "Added to the shelf" = "Added to the shelf";
 "Address" = "Address";
+"Adds Claude Code sessions and code reviews from GitHub and GitLab." = "Adds Claude Code sessions and code reviews from GitHub and GitLab.";
 "AirDrop is not available." = "AirDrop is not available.";
 "All clear." = "All clear.";
 "All day" = "All day";
@@ -264,6 +264,7 @@
 "On battery" = "On battery";
 "On" = "On";
 "Only music, without videos and clips" = "Only music, without videos and clips";
+"Open Claude" = "Open Claude";
 "Open Settings" = "Open Settings";
 "Open System Settings" = "Open System Settings";
 "Open in a window" = "Open in a window";
@@ -291,6 +292,7 @@
 "Previous module" = "Previous module";
 "Previous month" = "Previous month";
 "Previous" = "Previous";
+"Programming tools" = "Programming tools";
 "Progress and times" = "Progress and times";
 "Quick note" = "Quick note";
 "Quick toggles" = "Quick toggles";

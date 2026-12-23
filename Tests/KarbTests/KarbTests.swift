@@ -89,3 +89,35 @@ private func tempDir() throws -> URL {
     #expect(out.accentHex == PrefsData().accentHex)
     #expect(out.snapLayouts == PrefsData().snapLayouts)
 }
+
+@Test func programmingToolsStayWithThoseWhoHadThem() throws {
+    #expect(!PrefsData().developerMode) // a new install
+    var old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(PrefsData())) as? [String: Any])
+    #expect(!PrefsData.merged(saved: old).developerMode)
+    old.removeValue(forKey: "developerMode")
+    #expect(PrefsData.merged(saved: old).developerMode)
+    old["disabledModules"] = ["aiCoding", "codeHosting"]
+    #expect(!PrefsData.merged(saved: old).developerMode)
+}
+
+extension NotchBehaviour {
+    @Test func programmingToolsAppearOnRequest() {
+        let p = Prefs.shared, before = p.d
+        defer { p.d = before }
+        p.d = PrefsData()
+        #expect(!p.isOn(.aiCoding) && !p.isOn(.codeHosting) && p.enabledModules.count == ModuleID.allCases.count - 2)
+        #expect(!p.availableModules.contains(.aiCoding))
+        // Moving icons keeps the unseen ones in place.
+        let at = p.d.moduleOrder.firstIndex(of: .aiCoding)
+        p.moveModule(0, p.enabledModules.count - 1)
+        #expect(p.enabledModules.last == .dashboard && p.d.moduleOrder.firstIndex(of: .aiCoding) == at)
+
+        p.d.disabledModules = [.aiCoding]
+        p.setDeveloperMode(true)
+        #expect(p.isOn(.aiCoding) && p.isOn(.codeHosting))
+        // Something is always left, even if only the programming tools were showing.
+        p.d.disabledModules = ModuleID.allCases.filter { !$0.forDevelopers }
+        p.setDeveloperMode(false)
+        #expect(p.enabledModules == [.dashboard])
+    }
+}

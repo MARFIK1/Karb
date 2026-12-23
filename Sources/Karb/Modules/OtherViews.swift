@@ -249,6 +249,7 @@ struct NotificationsModule: View {
 }
 
 struct AICodingModule: View {
+    private static let app = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.anthropic.claudefordesktop")
     @ObservedObject private var permissions = PermissionCenter.shared
     @ObservedObject private var s = AISessions.shared
     @ObservedObject private var prefs = Prefs.shared
@@ -268,8 +269,10 @@ struct AICodingModule: View {
                     } } }.frame(width: 250)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(cur.project).strong(); if !cur.branch.isEmpty { Label(cur.branch, systemImage: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+                            Text(cur.project).strong(); if !cur.branch.isEmpty, cur.branch != "HEAD" { Label(cur.branch, systemImage: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
                             Spacer()
+                            // This is a view of the sessions; writing happens in Claude itself.
+                            if let app = Self.app { PillButton(title: tr("Open Claude"), icon: "arrow.up.forward.app") { NSWorkspace.shared.openApplication(at: app, configuration: .init()) } }
                             IconButton(icon: "folder", help: tr("Show in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: cur.cwd)) }
                         }
                         ScrollView(showsIndicators: false) { VStack(spacing: 6) { ForEach(cur.messages) { m in
