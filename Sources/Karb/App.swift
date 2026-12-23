@@ -56,7 +56,7 @@ import SwiftUI
         WeatherService.shared.start(); BluetoothService.shared.start(); CodeHosting.shared.start(); NotificationsService.shared.start(); LiveCenter.shared.start()
 
         MediaService.shared.onTrackChange = {
-            guard Prefs.shared.d.hudTrackChange, !Prefs.shared.d.musicIsland.all.contains(.title), Prefs.shared.d.liveMedia, let t = MediaService.shared.track else { return }
+            guard Prefs.shared.d.hudTrackChange, !Prefs.shared.d.musicIsland.all.contains(.title), Prefs.shared.d.liveMedia, MediaService.shared.onIsland, let t = MediaService.shared.track else { return }
             LiveCenter.shared.post(icon: "music.note", text: "", below: "\(t.title) – \(t.artist)", seconds: 3)
         }
         PomodoroService.shared.onFinish = { p in LiveCenter.shared.post(icon: p.icon, text: "✓", below: p == .work ? tr("Focus finished. Time for a break.") : tr("Break finished. Back to work."), seconds: 8) }

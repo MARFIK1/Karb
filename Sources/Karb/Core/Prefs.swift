@@ -81,6 +81,8 @@ struct PrefsData: Codable {
     // Media
     var mediaConnected = false
     var systemMedia = true
+    /// Keeps videos and clips from browsers and video players off the island.
+    var onlyMusic = true
     var showLyrics = false
     var lockMusic = true
     /// What the closed island shows while music plays, and when nothing else is going on.

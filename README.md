@@ -36,6 +36,8 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 <img src="docs/island.png" width="480" alt="Island editor">
 
+- **Only music:** videos and clips from YouTube, Netflix or social media stay off the island, while YouTube Music and other
+  music services show up. Change it in Settings → Live strip.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
 - **Profiles, accent color, frame color, shortcuts, drop actions** and more are in Settings.
 

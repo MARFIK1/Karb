@@ -60,6 +60,20 @@ enum Player: String, CaseIterable {
     /// Without the automation permission, the system's own play and pause commands still reach the player.
     private var viaSystem: Bool { external != nil || (!Prefs.shared.d.mediaConnected && player != nil && systemPlayer == player) }
 
+    /// Whether what plays belongs on the island.
+    var onIsland: Bool { !Prefs.shared.d.onlyMusic || external.map { Self.isMusic($0, album: track?.album ?? "") } ?? true }
+
+    /// Music services in a browser, such as YouTube Music, name the album. YouTube, Netflix and social media leave it
+    /// empty. Apps can also say themselves that they are for music.
+    static func isMusic(_ bundle: String, album: String) -> Bool { !album.isEmpty || category(bundle) == "public.app-category.music" }
+    private static var categories: [String: String] = [:]
+    private static func category(_ bundle: String) -> String {
+        if let c = categories[bundle] { return c }
+        let c = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundle).flatMap { Bundle(url: $0)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String } ?? ""
+        categories[bundle] = c
+        return c
+    }
+
     /// Takes over what the system reports, unless it is an app that is already handled directly.
     func handle(_ r: NowPlayingReport?) {
         let known = r.flatMap { Player(rawValue: $0.bundle) }
@@ -79,6 +93,8 @@ enum Player: String, CaseIterable {
         }
         // Something paused in a browser must not replace music that is playing.
         if player != nil, playing, !r.playing { return }
+        // Neither may a clip, when only music is wanted.
+        if player != nil, playing, Prefs.shared.d.onlyMusic, !Self.isMusic(r.bundle, album: r.album) { return }
         let t = Track(title: r.title, artist: r.artist, album: r.album, duration: r.duration, id: "\(r.bundle)|\(r.title)|\(r.artist)")
         let changed = track?.id != t.id
         if external != r.bundle || changed {

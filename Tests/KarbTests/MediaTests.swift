@@ -14,7 +14,7 @@ import Testing
 
 @MainActor @Test func browserAndSpotifyTakeTurns() {
     let m = MediaService()
-    func web(_ playing: Bool, _ title: String = "Song") -> NowPlayingReport { NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, duration: 60, elapsed: 5, playing: playing) }
+    func web(_ playing: Bool, _ title: String = "Song") -> NowPlayingReport { NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, album: "Album", duration: 60, elapsed: 5, playing: playing) }
     func spotify(_ state: String) { m.apply(.spotify, state: state, track: Track(title: "S", artist: "", album: "", duration: 9, id: "s"), position: 0) }
 
     m.handle(web(true))
@@ -79,4 +79,35 @@ import Testing
     #expect(v.moving)
     v.update(NSColor.red.cgColor, false)
     #expect(!v.moving)
+}
+
+/// Reads the shared settings, so it takes turns with the tests that change them.
+extension NotchBehaviour {
+    @Test func onlyMusicReachesTheIsland() {
+        let before = Prefs.shared.d
+        defer { Prefs.shared.d = before }
+        Prefs.shared.d.onlyMusic = true
+        func web(_ title: String, _ artist: String, _ album: String) -> NowPlayingReport {
+            NowPlayingReport(bundle: "com.brave.Browser", name: "Brave", title: title, artist: artist, album: album, duration: 60, playing: true)
+        }
+        let m = MediaService()
+        m.handle(web("Clip on X", "", ""))
+        #expect(m.playing && !m.onIsland)
+        m.handle(web("Official Video", "Channel", ""))
+        #expect(!m.onIsland)
+        m.handle(web("Song", "Artist", "Album")) // YouTube Music
+        #expect(m.onIsland)
+        m.handle(web("Clip on X", "", ""))
+        Prefs.shared.d.onlyMusic = false
+        #expect(m.onIsland)
+        Prefs.shared.d.onlyMusic = true
+
+        // A clip does not take the place of a song that is playing, but another song may.
+        let s = MediaService()
+        s.apply(.spotify, state: "Playing", track: Track(title: "T", artist: "A", album: "", duration: 100, id: "spotify:track:1"), position: 0)
+        s.handle(web("Clip on X", "", ""))
+        #expect(s.player == .spotify && s.track?.title == "T" && s.onIsland)
+        s.handle(web("Song", "Artist", "Album"))
+        #expect(s.track?.title == "Song" && s.onIsland)
+    }
 }
