@@ -1,0 +1,21 @@
+# Keeps the text of published releases the same as release-notes/<tag>.md.
+name: Release notes
+on:
+  push:
+    branches: [main]
+    paths: ["release-notes/**"]
+permissions:
+  contents: write
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for f in release-notes/*.md; do
+            tag="$(basename "$f" .md)"
+            if gh release view "$tag" >/dev/null 2>&1; then gh release edit "$tag" --notes-file "$f"; else echo "$tag is not released yet"; fi
+          done

@@ -11,6 +11,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: scripts/package.sh
-      - run: gh release create "$GITHUB_REF_NAME" build/Karb.dmg --generate-notes
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          notes="release-notes/$GITHUB_REF_NAME.md"
+          if [[ -f "$notes" ]]; then set -- --notes-file "$notes"; else set -- --generate-notes; fi
+          gh release create "$GITHUB_REF_NAME" build/Karb.dmg --title "Karb ${GITHUB_REF_NAME#v}" "$@"

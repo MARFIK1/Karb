@@ -3,9 +3,19 @@
 A free, open source control center for the MacBook notch. *Karb* is Polish for "notch".
 No account, no trial, no tracking. macOS 14 or later; Macs without a notch get a virtual one.
 
+**[Download Karb.dmg](https://github.com/MARFIK1/Karb/releases/latest/download/Karb.dmg)** · [What is new](https://github.com/MARFIK1/Karb/releases)
+
 ![Dashboard](docs/dashboard.png)
 
-## Build and run
+## Install
+
+1. Open `Karb.dmg` and drag Karb to Applications.
+2. Open Karb. macOS blocks it the first time, because the app is not notarized by Apple.
+3. Go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
+
+Move the pointer over the notch to open it. Right-click it, or use the menu bar icon, for Settings.
+
+## Build from source
 
 You need only the Xcode Command Line Tools (`xcode-select --install`).
 
@@ -14,12 +24,7 @@ scripts/build.sh
 open build/Karb.app
 ```
 
-Move the pointer over the notch to open it. Right-click it, or use the menu bar icon, for Settings.
-To keep it, copy `build/Karb.app` to Applications.
-
-`scripts/package.sh` makes `build/Karb.dmg` for Apple Silicon and Intel. Without an Apple Developer ID the app is not
-notarized, so macOS blocks the first launch of a downloaded copy: open it once, then choose
-System Settings → Privacy & Security → Open Anyway.
+To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `build/Karb.dmg` for Apple Silicon and Intel.
 
 ## Make it yours
 
@@ -28,6 +33,7 @@ System Settings → Privacy & Security → Open Anyway.
 - **Island:** Settings → Island. Drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
   to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
 - **Open notch:** click the sliders icon. Drag widgets and module icons into a new order, change, add or remove them.
+
 <img src="docs/island.png" width="480" alt="Island editor">
 
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
