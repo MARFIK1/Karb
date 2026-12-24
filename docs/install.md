@@ -1,5 +1,7 @@
 # Starting Karb for the first time
 
+English · [Polski](pl/install.md)
+
 It takes about two minutes, and you do it only once.
 
 ## 1. Download Karb and drag it to Applications

@@ -1,5 +1,7 @@
 # Karb
 
+English · [Polski](README.pl.md)
+
 A free, open source control center for the MacBook notch. *Karb* is Polish for "notch".
 No account, no trial, no tracking. macOS 14 or later; Macs without a notch get a virtual one.
 
@@ -44,6 +46,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
   you turn it on in Settings → Music, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
   other browsers based on Chromium, not in Firefox.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen, and shrinks into the menu bar while a window, such as a browser with its tabs, is under it.
+- **Language:** Karb speaks the language of your Mac, English or Polish. Settings → General → Language changes only Karb.
 - **Text size:** Settings → Appearance makes everything on the island larger, with lighter greys.
 - **Keyboard:** set a shortcut for opening the notch in Settings → Keyboard shortcuts. In the open notch, arrows move an outline, Return runs what it is on and Esc closes.
 - **Less motion:** with Reduce motion on in System Settings → Accessibility → Motion, the notch fades in and out instead of growing.

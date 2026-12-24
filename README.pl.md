@@ -1,0 +1,98 @@
+# Karb
+
+[English](README.md) · Polski
+
+Darmowe centrum sterowania w notchu MacBooka, z otwartym kodem. *Karb* to po polsku wcięcie, czyli właśnie notch.
+Bez konta, bez wersji próbnej, bez śledzenia. Wymaga macOS 14 lub nowszego. Na Macach bez notcha Karb rysuje własny.
+
+**[Pobierz Karb.dmg](https://github.com/MARFIK1/Karb/releases/latest/download/Karb.dmg)** · [Co nowego (po angielsku)](https://github.com/MARFIK1/Karb/releases)
+
+![Pulpit](docs/pl/dashboard.png)
+
+## Instalacja
+
+1. Otwórz `Karb.dmg` i przeciągnij Karba do Aplikacji.
+2. Otwórz Karba. Za pierwszym razem macOS go zablokuje, bo aplikacja nie jest poświadczona przez Apple.
+3. Wejdź w Ustawienia systemowe → Prywatność i ochrona, przewiń w dół i kliknij **Otwórz mimo to**.
+
+**[Zobacz każdy krok na obrazkach](docs/pl/install.md)**
+
+Najedź kursorem na notch, aby go otworzyć. Ustawienia znajdziesz pod prawym przyciskiem na notchu albo pod ikoną na pasku menu.
+
+## Ułóż po swojemu
+
+![Dostosowywanie otwartego notcha](docs/pl/customize.png)
+
+- **Pierwsze uruchomienie:** wybierz zestaw (Muzyka, Praca i nauka albo Minimalny), a Karb pokaże tylko jego moduły. Reszta czeka pod „…”
+  w otwartym notchu. Potem wybierz do ośmiu aplikacji; najczęściej używane są już zaznaczone. Ten wybór wraca w Ustawienia → Ogólne → Zestawy startowe.
+- **Wyspa:** Ustawienia → Zamknięta wyspa. Wybierz gotowy układ albo przeciągnij okładkę, tytuł, przyciski, postęp, zegar, datę, baterię, pogodę, CPU lub
+  najbliższe wydarzenie na lewo, na prawo albo pod kamerę. Osobny układ jest dla muzyki, a osobny na pozostały czas.
+- **Otwarty notch:** kliknij ikonę suwaków. Przeciągaj kafelki i ikony modułów, zmieniaj je, dodawaj i usuwaj.
+
+<img src="docs/pl/island.png" width="480" alt="Układanie wyspy">
+
+- **Tylko muzyka:** Karb pokazuje Spotify, Apple Music i YouTube Music, i nic innego, co gra. YouTube Music jest wyłączone, dopóki
+  nie włączysz go w Ustawienia → Muzyka, bo macOS pyta wtedy o zgodę. Działa w Safari, Chrome, Brave, Edge i
+  innych przeglądarkach opartych na Chromium, ale nie w Firefoksie.
+- **Nie przeszkadza:** ⌃⌥H chowa wyspę i ją przywraca. Wyspa znika też sama podczas filmu na pełnym ekranie i kurczy się do paska menu, gdy pod nią jest okno, na przykład przeglądarka z kartami.
+- **Język:** Karb mówi językiem Twojego Maca, po polsku lub po angielsku. Ustawienia → Ogólne → Język zmienia go tylko w Karbie.
+- **Wielkość tekstu:** Ustawienia → Wygląd powiększa wszystko na wyspie i rozjaśnia szarości.
+- **Klawiatura:** skrót otwierający notch ustawisz w Ustawienia → Skróty klawiszowe. W otwartym notchu strzałki przesuwają ramkę, Return uruchamia to, co jest w ramce, a Esc zamyka.
+- **Mniej ruchu:** gdy w Ustawieniach systemowych włączysz ograniczenie ruchu, notch pojawia się i znika łagodnie, zamiast rosnąć.
+- **Cofanie:** ostatnie 20 zmian układu możesz cofnąć w otwartym notchu albo przez ⌘Z w Ustawieniach.
+- **Kolory:** w Ustawienia → Wygląd są gotowe kolory i ramka wokół notcha: żadna, w tym samym kolorze, w kolorze okładki piosenki
+  albo w Twoim własnym.
+- **Profile, skróty, akcje po upuszczeniu pliku** i inne rzeczy są w Ustawieniach. Każda część ma przycisk, który przywraca ustawienia domyślne, i to też można cofnąć.
+
+## Co potrafi
+
+| Obszar | Funkcje |
+| --- | --- |
+| Pulpit | Od jednego do pięciu kafelków w profilu, profile zmieniające się o wybranej porze, aplikacje z Docka, których używasz najczęściej (albo Twój własny wybór), wybrane przez Ciebie szybkie akcje (słuchawki, AirDrop, zrzut ekranu, Pobrane, tryb ciemny, blokada usypiania, wyciszenie, usypianie po czasie, Bluetooth), Skróty, lusterko |
+| Multimedia | Spotify, Apple Music i YouTube Music: tytuł, przewijanie, sterowanie, okładki, teksty piosenek z LRCLIB; karta z muzyką na ekranie blokady, a po włączeniu także z tekstem piosenki |
+| Planowanie | Kalendarz z wyszukiwaniem i linkami do rozmów, zadania z koszem i synchronizacją z Przypomnieniami, notatki, Pomodoro, oś dnia |
+| Zdrowie | Czas przed ekranem według aplikacji i kategorii, przerwy, woda, oddech, rozciąganie, przerwy dla oczu 20-20-20 |
+| Tłumacz | Przez Apple, Ollama lub OpenAI |
+| Narzędzia dla programistów (na początku wyłączone) | Sesje Claude Code z przyciskami zgody i odmowy, przeglądy kodu z GitHuba i GitLaba |
+| Pliki | Półka i akcje po upuszczeniu pliku: AirDrop, spakuj, rozpakuj, konwertuj, kopiuj, przenieś, iCloud Drive, otwórz, kosz |
+| Okna | Przeciągnij okno do góry ekranu i upuść je na jednym z 15 układów |
+| System | Procesor, pamięć, dysk, sieć, bateria, urządzenia Bluetooth z poziomem baterii, powiadomienia o głośności i jasności |
+
+Każdy moduł możesz ukryć albo przeciągnąć w inne miejsce, a większość otwiera się też we własnym oknie.
+
+## Czego jeszcze nie ma
+
+- Innych serwisów z muzyką
+- Sesji Cursor
+- Bitbucket i Jira
+- Odpowiadania na powiadomienia
+- Zmiany profilu razem z trybem skupienia w macOS
+- Innych języków
+
+## Uprawnienia i prywatność
+
+Wszystko jest dobrowolne. Karb pyta o zgodę dopiero wtedy, gdy włączysz daną funkcję.
+
+| Uprawnienie | Do czego służy |
+| --- | --- |
+| Dostępność | Układanie okien, powiadomienia |
+| Automatyzacja | Spotify, Apple Music, karty YouTube Music w przeglądarce, przełączanie trybu ciemnego |
+| Kalendarz, Przypomnienia | Wydarzenia, synchronizacja zadań |
+| Bluetooth | Łączenie i rozłączanie urządzeń, poziom baterii |
+| Kamera, Lokalizacja | Lusterko, pogoda w okolicy |
+
+Dane są w `~/Library/Application Support/Karb`, a klucze dostępu w Pęku kluczy. Aby wybrać pierwsze aplikacje na pulpit, Karb zagląda do Twojego Docka i
+sprawdza, przez ile dni według macOS były używane; to zostaje na Twoim Macu. Karb łączy się z internetem tylko po:
+pogodę (Open-Meteo), teksty piosenek, jeśli je włączysz (LRCLIB dostaje tytuł, wykonawcę, album i długość piosenki), okładki (Spotify dostaje numer utworu, Apple tytuł i wykonawcę, każdy tylko dla swojego odtwarzacza), YouTube Music, jeśli je włączysz (YouTube dostaje numer piosenki, aby podać jej tytuł i okładkę), przeglądy kodu,
+tłumaczenia z wybranego przez Ciebie serwera oraz raz dziennie do GitHuba, gdy włączone jest **Informuj o nowych wersjach** (domyślnie wyłączone; pyta tylko o numer najnowszej wersji).
+
+Karb nie ma płatnego podpisu Apple, więc po aktualizacji macOS może zapomnieć zgodę na Dostępność. Jeśli układy okien przestaną
+działać, kliknij **Napraw** w Ustawienia → Pliki i okna.
+
+## Dla programistów
+
+Budowanie ze źródeł, opis kodu i szczegóły techniczne są w [angielskiej wersji tej strony](README.md#build-from-source).
+
+## Licencja
+
+MIT

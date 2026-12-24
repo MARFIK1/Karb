@@ -1,8 +1,12 @@
 // Draws the pictures for docs/install.md. Run it from the repository after scripts/build.sh:
 //   swift scripts/install-pictures.swift docs
+//   swift scripts/install-pictures.swift docs/pl pl
 // The words are the ones macOS 26 uses. Nothing here is a photo of somebody's screen.
 import AppKit
 import SwiftUI
+
+let polish = CommandLine.arguments.dropFirst(2).first == "pl"
+func t(_ english: String, _ inPolish: String) -> String { polish ? inPolish : english }
 
 let accent = Color(red: 1, green: 0.48, blue: 0.2)
 let blue = Color(red: 0, green: 0.48, blue: 1)
@@ -66,16 +70,16 @@ let drag = VStack(spacing: 0) {
     HStack(spacing: 26) {
         VStack(spacing: 8) { Icon(image: karb, size: 100); Text("Karb").font(.system(size: 14)).foregroundStyle(text) }.frame(width: 130)
         Image(systemName: "arrow.right").font(.system(size: 54, weight: .bold)).foregroundStyle(accent).padding(.bottom, 24)
-        VStack(spacing: 8) { Icon(image: icon("/Applications"), size: 100); Text("Applications").font(.system(size: 14)).foregroundStyle(text) }.frame(width: 130)
+        VStack(spacing: 8) { Icon(image: icon("/Applications"), size: 100); Text(t("Applications", "Aplikacje")).font(.system(size: 14)).foregroundStyle(text) }.frame(width: 130)
     }
     .frame(maxWidth: .infinity).padding(.vertical, 30).background(.white)
 }.frame(width: 500).window()
 
-let blocked = Warning(title: "“Karb” Not Opened", words: "Apple could not verify “Karb” is free of malware that may harm your Mac or compromise your privacy.",
-    buttons: AnyView(VStack(spacing: 10) { Push(title: "Done", main: true, wide: true).here().zIndex(1); Push(title: "Move to Trash", wide: true) }))
+let blocked = Warning(title: t("“Karb” Not Opened", "Rzecz „Karb” nie została otwarta"), words: t("Apple could not verify “Karb” is free of malware that may harm your Mac or compromise your privacy.", "Apple nie może zweryfikować, czy „Karb” nie zawiera szkodliwego oprogramowania, które może uszkodzić Maca lub naruszyć Twoją prywatność."),
+    buttons: AnyView(VStack(spacing: 10) { Push(title: t("Done", "Gotowe"), main: true, wide: true).here().zIndex(1); Push(title: t("Move to Trash", "Przenieś do Kosza"), wide: true) }))
 
-let confirm = Warning(title: "Open “Karb”?", words: "Apple is not able to verify that it is free from malware that could harm your Mac or compromise your privacy. Don’t open this unless you are certain it is from a trustworthy source.",
-    buttons: AnyView(VStack(spacing: 10) { Push(title: "Done", main: true, wide: true); Push(title: "Open Anyway", wide: true).here().zIndex(1); Push(title: "Move to Trash", wide: true) }))
+let confirm = Warning(title: t("Open “Karb”?", "Otworzyć „Karb”?"), words: t("Apple is not able to verify that it is free from malware that could harm your Mac or compromise your privacy. Don’t open this unless you are certain it is from a trustworthy source.", "Apple nie może zweryfikować, czy ta rzecz nie zawiera szkodliwego oprogramowania, które może uszkodzić Maca lub naruszyć Twoją prywatność. Nie otwieraj jej, jeśli nie masz pewności, że pochodzi z wiarygodnego źródła."),
+    buttons: AnyView(VStack(spacing: 10) { Push(title: t("Done", "Gotowe"), main: true, wide: true); Push(title: t("Open Anyway", "Otwórz mimo to"), wide: true).here().zIndex(1); Push(title: t("Move to Trash", "Przenieś do Kosza"), wide: true) }))
 
 struct Side: View {
     let symbol: String, color: Color, name: String
@@ -92,21 +96,21 @@ struct Side: View {
 let settings = HStack(spacing: 0) {
     VStack(alignment: .leading, spacing: 3) {
         Lights().padding(.leading, 6).padding(.bottom, 14)
-        Side(symbol: "bell.badge.fill", color: .red, name: "Notifications")
-        Side(symbol: "speaker.wave.3.fill", color: .pink, name: "Sound")
-        Side(symbol: "moon.fill", color: .indigo, name: "Focus")
-        Side(symbol: "lock.fill", color: Color(white: 0.55), name: "Lock Screen")
-        Side(symbol: "hand.raised.fill", color: blue, name: "Privacy & Security", on: true)
+        Side(symbol: "bell.badge.fill", color: .red, name: t("Notifications", "Powiadomienia"))
+        Side(symbol: "speaker.wave.3.fill", color: .pink, name: t("Sound", "Dźwięk"))
+        Side(symbol: "moon.fill", color: .indigo, name: t("Focus", "Tryb skupienia"))
+        Side(symbol: "lock.fill", color: Color(white: 0.55), name: t("Lock Screen", "Ekran blokady"))
+        Side(symbol: "hand.raised.fill", color: blue, name: t("Privacy & Security", "Prywatność i ochrona"), on: true)
     }
-    .padding(14).frame(width: 214).frame(maxHeight: .infinity, alignment: .top).background(Color(white: 0.93))
+    .padding(14).frame(width: polish ? 228 : 214).frame(maxHeight: .infinity, alignment: .top).background(Color(white: 0.93))
     VStack(alignment: .leading, spacing: 12) {
-        Text("Privacy & Security").font(.system(size: 15, weight: .bold)).foregroundStyle(text)
-        Label("Scroll down", systemImage: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(accent).frame(maxWidth: .infinity).padding(.vertical, 8)
-        Text("Security").font(.system(size: 14, weight: .bold)).foregroundStyle(text)
+        Text(t("Privacy & Security", "Prywatność i ochrona")).font(.system(size: 15, weight: .bold)).foregroundStyle(text)
+        Label(t("Scroll down", "Przewiń w dół"), systemImage: "arrow.down").font(.system(size: 14, weight: .semibold)).foregroundStyle(accent).frame(maxWidth: .infinity).padding(.vertical, 8)
+        Text(t("Security", "Ochrona")).font(.system(size: 14, weight: .bold)).foregroundStyle(text)
         VStack(alignment: .leading, spacing: 0) {
-            HStack { Text("Allow applications from"); Spacer(); Text("App Store & Known Developers").foregroundStyle(soft) }.padding(.vertical, 13)
+            HStack { Text(t("Allow applications from", "Dozwolone źródła aplikacji")); Spacer(); Text(t("App Store & Known Developers", "App Store i znani deweloperzy")).foregroundStyle(soft) }.padding(.vertical, 13)
             Divider()
-            HStack { Text("“Karb” was blocked to protect your Mac."); Spacer(); Push(title: "Open Anyway").here() }.padding(.vertical, 15)
+            HStack { Text(t("“Karb” was blocked to protect your Mac.", "Rzecz „Karb” została zablokowana, aby chronić Maca.")).fixedSize(horizontal: false, vertical: true); Spacer(); Push(title: t("Open Anyway", "Otwórz mimo to")).here() }.padding(.vertical, 15)
         }
         .font(.system(size: 13)).foregroundStyle(text).padding(.horizontal, 14).background(Color(white: 0.955), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         Spacer(minLength: 0)
@@ -134,7 +138,7 @@ let opening = HStack(spacing: 12) {
         Image(systemName: "arrow.up").font(.system(size: 34, weight: .bold)).foregroundStyle(accent).padding(.top, 62)
     }.frame(width: 180)
     Image(systemName: "arrow.right").font(.system(size: 28, weight: .bold)).foregroundStyle(accent)
-    Screen { Image(nsImage: NSImage(contentsOfFile: "docs/dashboard.png")!).resizable().interpolation(.high).frame(width: 510, height: 150) }.frame(width: 524)
+    Screen { Image(nsImage: NSImage(contentsOfFile: polish ? "docs/pl/dashboard.png" : "docs/dashboard.png")!).resizable().interpolation(.high).frame(width: 510, height: 150) }.frame(width: 524)
 }
 
 @MainActor func save(_ name: String, _ height: CGFloat, _ v: some View) {
@@ -146,5 +150,5 @@ let opening = HStack(spacing: 12) {
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     NSApp.appearance = NSAppearance(named: .aqua)
-    save("1-drag", 320, drag); save("2-blocked", 380, blocked); save("3-settings", 360, settings); save("4-confirm", 490, confirm); save("5-open", 220, opening)
+    save("1-drag", 320, drag); save("2-blocked", 380, blocked); save("3-settings", 360, settings); save("4-confirm", polish ? 520 : 490, confirm); save("5-open", 220, opening)
 }
