@@ -238,7 +238,20 @@ struct TaskRow: View {
 
 /// Typing goes only to the key window, and a click on a button in the notch does not make it one.
 private struct KeyWindow: NSViewRepresentable {
-    final class V: NSView { override func viewDidMoveToWindow() { window?.makeKey() } }
+    final class V: NSView {
+        override func viewDidMoveToWindow() {
+            window?.makeKey()
+            guard window != nil else { return }
+            // macOS 15 can forget the request to focus a field that has only just appeared.
+            Task { @MainActor [weak self] in
+                for _ in 0..<20 {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    guard let self, let w = self.window, !(w.firstResponder is NSText) else { return }
+                    if let f = self.fieldHere { w.makeKey(); w.makeFirstResponder(f); return }
+                }
+            }
+        }
+    }
     func makeNSView(context: Context) -> V { V() }
     func updateNSView(_ v: V, context: Context) {}
 }

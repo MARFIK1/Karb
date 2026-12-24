@@ -98,6 +98,7 @@ extension NotchBehaviour {
         let right = f.width / 2 + vm.size.width / 2 - 16 - 6, row = max(vm.notch.height, 34) + 6 + 28 + 8 + 12, e = try #require(TaskEdit.latest)
         try await click(right - 11 - 48, row)
         #expect(e.editing == s.items[0].id)
+        #expect(await soon { n.panel.firstResponder is NSTextView })
         let field = try #require(n.panel.firstResponder as? NSTextView)
         field.insertText("Changed", replacementRange: NSRange(location: 0, length: field.string.utf16.count))
         n.escape() // only the editing ends

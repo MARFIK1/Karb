@@ -169,14 +169,20 @@ struct KeyMark: ViewModifier {
         @MainActor func press() { if let action { action() } else { startTyping() } }
         /// The field lies under this mark.
         private func startTyping() {
-            guard let w = window, let root = w.contentView else { return }
-            let mine = place
-            func find(_ v: NSView) -> NSView? {
-                if (v as? NSTextField)?.isEditable == true || (v as? NSTextView)?.isEditable == true, v.convert(v.bounds, to: nil).intersects(mine) { return v }
-                for s in v.subviews { if let f = find(s) { return f } }
-                return nil
-            }
-            if let f = find(root) { w.makeFirstResponder(f) }
+            if let f = fieldHere { window?.makeFirstResponder(f) }
         }
+    }
+}
+
+extension NSView {
+    /// The text field in the same place as this view.
+    var fieldHere: NSView? {
+        let mine = convert(bounds, to: nil)
+        func find(_ v: NSView) -> NSView? {
+            if (v as? NSTextField)?.isEditable == true || (v as? NSTextView)?.isEditable == true, v.convert(v.bounds, to: nil).intersects(mine) { return v }
+            for s in v.subviews { if let f = find(s) { return f } }
+            return nil
+        }
+        return window?.contentView.flatMap(find)
     }
 }
