@@ -13,14 +13,16 @@ struct AppearancePane: View {
 
     var body: some View {
         Section { preview.listRowInsets(EdgeInsets()) }
-        Section(tr("Color")) {
+        Section {
             HStack(spacing: 12) {
                 ForEach(Self.accents, id: \.hex) { a in swatch(tr(a.name), a.hex) }
                 Spacer(minLength: 0)
                 Text(tr("Custom")).accessibilityHidden(true)
-                ColorPicker(tr("Custom"), selection: Binding(get: { prefs.accent }, set: { prefs.d.accentHex = $0.readableOnBlack.hexString }), supportsOpacity: false).labelsHidden()
+                ColorPicker(tr("Custom"), selection: Binding(get: { prefs.chosenAccent }, set: { prefs.d.accentHex = $0.readableOnBlack.hexString }), supportsOpacity: false).labelsHidden()
             }
             .padding(.vertical, 4)
+        } header: { Text(tr("Color")) } footer: {
+            if prefs.d.frameMode == .cover, prefs.d.coverButtons { Text(tr("Right now the cover's color comes first. You will see this one when nothing plays, or after choosing Frame only below.")) }
         }
         Section {
             HStack(alignment: .top, spacing: 8) { ForEach(FrameMode.allCases, id: \.self, content: option) }.fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
@@ -28,14 +30,13 @@ struct AppearancePane: View {
         } header: { Text(tr("Frame around the notch")) } footer: {
             if prefs.d.frameMode == .live { Text(tr("Hold a phone or anything colorful at the camera for a second. Karb reads the True Tone light sensor, not the camera. When it is dark, scan instead: the screen lights the object for up to 10 seconds.")) }
         }
-        Section(tr("Size")) {
-            LabeledContent(tr("Width")) { Slider(value: $prefs.d.widthScale, in: 0.95...1.3); Text("\(Int((prefs.d.widthScale * 100).rounded()))%").monospacedDigit().frame(width: 40) }
-            LabeledContent(tr("Move down")) { Slider(value: $prefs.d.verticalNudge, in: -5...10, step: 1); Text("\(Int(prefs.d.verticalNudge)) pt").monospacedDigit().frame(width: 40) }
-        }
         Section {
-            LabeledContent(tr("Brings back the orange color and the frame from the cover.")) {
-                Button(tr("Restore original colors")) { prefs.d.accentHex = PrefsData().accentHex; prefs.d.frameMode = PrefsData().frameMode }
-                    .disabled(prefs.d.accentHex == PrefsData().accentHex && prefs.d.frameMode == PrefsData().frameMode)
+            Picker(tr("Text size"), selection: $prefs.d.textSize) { ForEach(TextSize.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+        } footer: { Text(tr("Covers, icons and buttons on the island grow with the text. It takes a little more of the screen.")) }
+        Section {
+            Fold(id: "appearance.size", title: tr("More: size"), value: "2") {
+                LabeledContent(tr("Width")) { Slider(value: $prefs.d.widthScale, in: 0.95...1.3); Text("\(Int((prefs.d.widthScale * 100).rounded()))%").monospacedDigit().frame(width: 40) }
+                LabeledContent(tr("Move down")) { Slider(value: $prefs.d.verticalNudge, in: -5...10, step: 1); Text("\(Int(prefs.d.verticalNudge)) pt").monospacedDigit().frame(width: 40) }
             }
         }
     }
@@ -98,7 +99,12 @@ struct AppearancePane: View {
         switch prefs.d.frameMode {
         case .off: note(tr("All black, like the notch itself."))
         case .accent: note(tr("The frame uses the color chosen above."))
-        case .cover: note(tr("Changes with every song. Black when nothing plays."))
+        case .cover:
+            Picker(tr("Use the cover's color for"), selection: $prefs.d.coverButtons) {
+                Text(tr("Frame only")).tag(false)
+                Text(tr("Frame and buttons")).tag(true)
+            }.pickerStyle(.segmented)
+            note(prefs.d.coverButtons ? tr("Changes with every song. When nothing plays, the frame is black and buttons use the color chosen above.") : tr("Changes with every song. Black when nothing plays."))
         case .saved:
             ColorPicker(tr("Frame color"), selection: Binding(get: { prefs.d.frameColor.isEmpty ? .black : Color(hex: prefs.d.frameColor) }, set: { ambient.pick($0) }), supportsOpacity: false)
             scan
@@ -129,7 +135,7 @@ struct AppearancePane: View {
     private var frame: Color? {
         switch prefs.d.frameMode {
         case .off: nil
-        case .accent: prefs.accent
+        case .accent: prefs.chosenAccent
         case .cover: tint
         case .saved: prefs.d.frameColor.isEmpty ? nil : Color(hex: prefs.d.frameColor)
         case .live: ambient.color
@@ -142,19 +148,20 @@ struct AppearancePane: View {
                 island
                 if !real { Button(tr("Next song")) { withAnimation { sample = (sample + 1) % Self.samples.count } }.controlSize(.small) }
             }
-            NotchPreview(d: prefs.d, frame: frame, compact: true)
+            NotchPreview(d: prefs.d, frame: frame, accent: prefs.d.frameMode == .cover && prefs.d.coverButtons ? tint.readableOnBlack : nil, compact: true)
         }
         .padding(.horizontal, 18).padding(.bottom, 16)
         .frame(maxWidth: .infinity)
         .animation(.easeInOut(duration: 0.3), value: prefs.d.accentHex)
         .animation(.easeInOut(duration: 0.3), value: prefs.d.frameMode)
+        .animation(.easeInOut(duration: 0.3), value: prefs.d.coverButtons)
     }
 
     private var island: some View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: 18, bottomTrailingRadius: 18, style: .continuous)
         return VStack(spacing: 7) {
             HStack {
-                if real, let a = media.artwork { Image(nsImage: a).resizable().scaledToFill().frame(width: 22, height: 22).clipShape(RoundedRectangle(cornerRadius: 5)) } else {
+                if real, let a = media.artwork { CoverImage(image: a, side: 22).clipShape(RoundedRectangle(cornerRadius: 5)) } else {
                     RoundedRectangle(cornerRadius: 5).fill(tint).frame(width: 22, height: 22).overlay { Image(systemName: "music.note").font(.system(size: 11)).foregroundStyle(.black) }
                 }
                 Spacer()

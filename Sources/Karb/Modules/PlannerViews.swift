@@ -83,7 +83,7 @@ struct MonthGrid: View {
                             .frame(width: 27, height: 27)
                             .background(sel ? prefs.accent : .clear, in: Circle())
                             .contentShape(Rectangle())
-                        }.buttonStyle(.plain)
+                        }.buttonStyle(.notch)
                     }
                 }
             }
@@ -92,40 +92,155 @@ struct MonthGrid: View {
     private func move(_ n: Int) { c.month = cal.date(byAdding: .month, value: n, to: c.month)! }
 }
 
+/// The round mark that a click ticks.
+private struct TaskMark: View {
+    let item: TodoItem, size: CGFloat
+    @ObservedObject private var prefs = Prefs.shared
+    var body: some View {
+        Button { withAnimation { TodoStore.shared.toggle(item) } } label: {
+            Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.system(size: size)).foregroundStyle(item.done ? prefs.accent : .soft(0.5))
+        }.buttonStyle(.notch).accessibilityLabel(item.done ? tr("Mark as not done") : tr("Mark as done"))
+    }
+}
+
+private struct TaskDue: View {
+    let item: TodoItem
+    var body: some View {
+        if let d = item.due { Text(d.isToday ? d.clock : d.day(.dateTime.day().month())).font(.system(size: 10)).foregroundStyle(d < .now && !item.done ? .red : .soft(0.5)).fixedSize() }
+    }
+}
+
+/// A task in the dashboard's widget.
 struct TodoRow: View {
     let item: TodoItem
-    var compact = false
-    @ObservedObject private var prefs = Prefs.shared
-    @State private var hover = false
-    @State private var editing = false
-    @State private var draft = ""
     var body: some View {
         HStack(spacing: 8) {
-            Button { withAnimation { TodoStore.shared.toggle(item) } } label: {
-                Image(systemName: item.done ? "checkmark.circle.fill" : "circle").font(.system(size: compact ? 12 : 14)).foregroundStyle(item.done ? prefs.accent : .white.opacity(0.5))
-            }.buttonStyle(.plain).accessibilityLabel(item.done ? tr("Mark as not done") : tr("Mark as done"))
-            if editing {
-                TextField("", text: $draft).textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.white)
-                    .onSubmit { var c = item; let t = draft.trimmingCharacters(in: .whitespaces); if !t.isEmpty { c.title = t; TodoStore.shared.update(c) }; editing = false }
-            } else {
-                Text(item.title).font(.system(size: compact ? 11 : 12)).foregroundStyle(.white.opacity(item.done ? 0.4 : 1)).strikethrough(item.done).lineLimit(1)
-                    .onTapGesture(count: 2) { if !compact { draft = item.title; editing = true } }
-            }
+            TaskMark(item: item, size: 12)
+            Text(item.title).font(.system(size: 11)).foregroundStyle(.soft(item.done ? 0.4 : 1)).strikethrough(item.done).lineLimit(1)
             Spacer(minLength: 0)
-            if let d = item.due { Text(d.isToday ? d.clock : d.day(.dateTime.day().month())).font(.system(size: 10)).foregroundStyle(d < .now && !item.done ? .red : .white.opacity(0.5)) }
-            if hover, !compact {
-                Menu {
-                    Button(tr("Today")) { setDue(Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: .now)) }
-                    Button(tr("Tomorrow")) { setDue(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now.addingTimeInterval(86400))) }
-                    Button(tr("In a week")) { setDue(Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: .now.addingTimeInterval(7 * 86400))) }
-                    Button(tr("No date")) { setDue(nil) }
-                } label: { Image(systemName: "calendar.badge.clock").font(.system(size: 11)) }.menuStyle(.button).buttonStyle(.plain).foregroundStyle(.white.opacity(0.7)).fixedSize()
-                IconButton(icon: "trash", size: 10, box: 20, help: tr("Delete")) { withAnimation { TodoStore.shared.remove(item) } }
+            TaskDue(item: item)
+        }
+        .frame(height: 19)
+    }
+}
+
+/// What is being done with the tasks on one list: only one is edited, dated or shown whole at a time.
+@MainActor final class TaskEdit: ObservableObject {
+    /// The list on the screen, so that Esc in the notch first ends the editing.
+    private(set) static weak var latest: TaskEdit?
+    @Published private(set) var editing: UUID?
+    @Published var dating: UUID?
+    @Published var whole: UUID?
+    @Published private(set) var deleted: TodoItem?
+    @Published var draft = ""
+    private var hiding: Task<Void, Never>?
+
+    func appear() { Self.latest = self }
+    /// Leaving keeps what was typed.
+    func disappear() { save(); dating = nil; forget() }
+
+    func edit(_ t: TodoItem) { save(); dating = nil; draft = t.title; editing = t.id }
+    /// An empty name keeps the old one.
+    func save() {
+        guard let id = editing else { return }
+        editing = nil
+        let t = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, var c = TodoStore.shared.items.first(where: { $0.id == id }), c.deletedAt == nil else { return }
+        c.title = t
+        TodoStore.shared.update(c)
+    }
+    func cancel() { editing = nil }
+
+    func delete(_ t: TodoItem) {
+        if editing == t.id { editing = nil }
+        dating = nil
+        TodoStore.shared.remove(t)
+        deleted = t
+        AccessibilityNotification.Announcement(tr("Task deleted")).post()
+        hiding?.cancel()
+        hiding = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(8))
+            if !Task.isCancelled { withAnimation { self?.deleted = nil } }
+        }
+    }
+    func undo() { if let t = deleted { TodoStore.shared.restore(t) }; forget() }
+    func forget() { hiding?.cancel(); deleted = nil }
+
+    enum When: CaseIterable {
+        case today, tomorrow, week, never
+        var title: String {
+            switch self {
+            case .today: tr("Today")
+            case .tomorrow: tr("Tomorrow")
+            case .week: tr("In a week")
+            case .never: tr("No date")
             }
         }
-        .frame(height: compact ? 19 : 24).contentShape(Rectangle()).onHover { hover = $0 }
+        /// Today means the evening, and late in the evening the end of the day, so that a new date is never in the past.
+        func date(_ now: Date = .now) -> Date? {
+            let c = Calendar.current
+            func at(_ days: Int, _ h: Int, _ m: Int = 0) -> Date? { c.date(byAdding: .day, value: days, to: now).flatMap { c.date(bySettingHour: h, minute: m, second: 0, of: $0) } }
+            switch self {
+            case .today: return at(0, 18).flatMap { $0 > now ? $0 : at(0, 23, 59) }
+            case .tomorrow: return at(1, 9)
+            case .week: return at(7, 9)
+            case .never: return nil
+            }
+        }
+        func isDay(of due: Date?, _ now: Date = .now) -> Bool {
+            guard let due, let d = date(now) else { return due == nil && self == .never }
+            return Calendar.current.isDate(due, inSameDayAs: d)
+        }
     }
-    private func setDue(_ d: Date?) { var c = item; c.due = d; TodoStore.shared.update(c) }
+    func setDue(_ t: TodoItem, _ w: When) { var c = t; c.due = w.date(); TodoStore.shared.update(c); dating = nil }
+}
+
+/// A task with everything that can be done with it. No system menus, because those stutter in the notch.
+struct TaskRow: View {
+    let item: TodoItem
+    @ObservedObject var edit: TaskEdit
+    @State private var hover = false
+    @FocusState private var focus: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            TaskMark(item: item, size: 14).frame(height: 24)
+            if edit.editing == item.id {
+                TextField("", text: $edit.draft).textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.white).focused($focus)
+                    .padding(.horizontal, 8).frame(height: 22).background(.white.opacity(0.13), in: RoundedRectangle(cornerRadius: 7)).background(KeyWindow())
+                    .accessibilityLabel(tr("Edit"))
+                    .onSubmit { edit.save() }
+                    .onExitCommand { edit.cancel() }
+                    .onAppear { focus = true }
+                    .onChange(of: focus) { was, now in if was, !now { edit.save() } }
+                PillButton(title: tr("Save"), prominent: true) { edit.save() }.fixedSize()
+            } else {
+                Text(item.title).font(.system(size: 12)).foregroundStyle(.soft(item.done ? 0.4 : 1)).strikethrough(item.done)
+                    .lineLimit(edit.whole == item.id ? nil : 1).fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 4).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    .onTapGesture(count: 2) { edit.edit(item) }.keyTarget { edit.edit(item) }
+                    .onTapGesture { withAnimation(.easeOut(duration: 0.15)) { edit.whole = edit.whole == item.id ? nil : item.id } }
+                if edit.dating == item.id {
+                    HStack(spacing: 5) { ForEach(TaskEdit.When.allCases, id: \.self) { w in PillButton(title: w.title, prominent: w.isDay(of: item.due)) { withAnimation { edit.setDue(item, w) } } } }.fixedSize().frame(height: 24)
+                } else { TaskDue(item: item).frame(height: 24) }
+                HStack(spacing: 2) {
+                    IconButton(icon: "pencil", size: 11, box: 22, help: tr("Edit")) { edit.edit(item) }
+                    IconButton(icon: "calendar", size: 11, box: 22, active: edit.dating == item.id, help: tr("Date")) { withAnimation(.easeOut(duration: 0.15)) { edit.dating = edit.dating == item.id ? nil : item.id } }
+                    IconButton(icon: "trash", size: 11, box: 22, help: tr("Delete")) { withAnimation { edit.delete(item) } }
+                }.frame(height: 24).opacity(hover || edit.dating == item.id ? 1 : 0.6)
+            }
+        }
+        .padding(.horizontal, 6)
+        .background(.white.opacity(hover ? 0.07 : 0), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle()).onHover { hover = $0 }
+    }
+}
+
+/// Typing goes only to the key window, and a click on a button in the notch does not make it one.
+private struct KeyWindow: NSViewRepresentable {
+    final class V: NSView { override func viewDidMoveToWindow() { window?.makeKey() } }
+    func makeNSView(context: Context) -> V { V() }
+    func updateNSView(_ v: V, context: Context) {}
 }
 
 struct TodoModule: View {
@@ -133,6 +248,7 @@ struct TodoModule: View {
     @ObservedObject private var prefs = Prefs.shared
     @State private var text = ""
     @State private var trash = false
+    @StateObject private var edit = TaskEdit()
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 8) {
@@ -143,14 +259,16 @@ struct TodoModule: View {
             if trash {
                 if s.trash.isEmpty { EmptyState(icon: "trash", text: tr("The trash is empty.")) } else {
                     ScrollView { VStack(spacing: 2) { ForEach(s.trash) { t in
-                        HStack { Text(t.title).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6)); Spacer(); IconButton(icon: "arrow.uturn.backward", size: 11, help: tr("Restore")) { withAnimation { s.restore(t) } } }
+                        HStack { Text(t.title).font(.system(size: 12)).foregroundStyle(.soft(0.6)); Spacer(); IconButton(icon: "arrow.uturn.backward", size: 11, help: tr("Restore")) { withAnimation { s.restore(t) } } }
                     } } }
-                    PillButton(title: tr("Empty trash")) { s.emptyTrash() }
+                    PillButton(title: tr("Empty trash")) { s.emptyTrash(); edit.forget() }
                 }
             } else if s.active.isEmpty { EmptyState(icon: "checkmark.circle", text: tr("All clear.")) } else {
-                ScrollView { VStack(spacing: 2) { ForEach(s.active) { TodoRow(item: $0) } } }
+                ScrollView { VStack(spacing: 2) { ForEach(s.active) { TaskRow(item: $0, edit: edit) } }.padding(.bottom, edit.deleted == nil ? 0 : 28) }
             }
         }.padding(.vertical, 6)
+        .overlay(alignment: .bottom) { if edit.deleted != nil { UndoNotice(what: tr("Task deleted")) { withAnimation { edit.undo() } }.background(.black, in: Capsule()).padding(.bottom, 4).transition(.opacity) } }
+        .onAppear { edit.appear() }.onDisappear { edit.disappear() }
     }
 }
 
@@ -170,15 +288,24 @@ struct NotesModule: View {
                     }
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(.white.opacity(s.selected == n.id ? 0.14 : 0.001), in: RoundedRectangle(cornerRadius: 8))
-                    .onTapGesture { s.selected = n.id }
+                    .onTapGesture { s.selected = n.id }.keyTarget { s.selected = n.id }
                 } } }
             }.frame(width: 180)
-            TextEditor(text: s.current).font(.system(size: 13)).foregroundStyle(.white).scrollContentBackground(.hidden).focused($focus).card(12, padding: 8)
+            TextEditor(text: s.current).font(.system(size: 13)).foregroundStyle(.white).scrollContentBackground(.hidden).focused($focus).card(12, padding: 8).keyField()
         }.padding(.vertical, 6)
     }
 }
 
 struct DayModule: View {
+    /// Nil is for what is turned off or what Karb may not read, which is not the same as none.
+    static func summary(events: Int?, tasks: Int?) -> String {
+        switch (events, tasks) {
+        case let (e?, t?): tr("%d events, %d tasks today", e, t)
+        case let (e?, nil): tr("%d events today", e)
+        case let (nil, t?): tr("%d tasks today", t)
+        case (nil, nil): ""
+        }
+    }
     @ObservedObject private var c = CalendarService.shared
     @ObservedObject private var t = TodoStore.shared
     @ObservedObject private var prefs = Prefs.shared
@@ -207,7 +334,7 @@ struct DayModule: View {
                         Rectangle().fill(.white).frame(width: 2, height: 48).offset(x: w * s.progress - 1, y: -4)
                     }
                 }.frame(height: 58)
-                HStack { Text(String(format: "%d:00", prefs.d.dayStart)).dim(10); Spacer(); Text(tr("%d events, %d tasks today", events.count, tasks.count)).dim(10.5); Spacer(); Text(String(format: "%d:00", prefs.d.dayEnd)).dim(10) }
+                HStack { Text(String(format: "%d:00", prefs.d.dayStart)).dim(10); Spacer(); Text(Self.summary(events: prefs.d.dayShowEvents && c.access ? events.count : nil, tasks: prefs.d.dayShowTasks ? tasks.count : nil)).dim(10.5); Spacer(); Text(String(format: "%d:00", prefs.d.dayEnd)).dim(10) }
             }
             .frame(maxHeight: .infinity)
         }
@@ -250,7 +377,7 @@ struct PomodoroModule: View {
                 HStack(spacing: 14) {
                     Stepper(tr("Focus: %d min", prefs.d.pomoWork), value: $prefs.d.pomoWork, in: 1...120, step: 5)
                     Stepper(tr("Break: %d min", prefs.d.pomoShort), value: $prefs.d.pomoShort, in: 1...60)
-                }.font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).controlSize(.small)
+                }.font(.system(size: 11)).foregroundStyle(.soft(0.7)).controlSize(.small)
             }
             Spacer()
         }.padding(.leading, 20).frame(maxHeight: .infinity)

@@ -21,12 +21,12 @@ struct IconButton: View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(active ? prefs.accent : .white.opacity(hover ? 1 : 0.7))
+                .foregroundStyle(active ? prefs.accent : .soft(hover ? 1 : 0.7))
                 .frame(width: box, height: box)
                 .background(.white.opacity(hover ? 0.14 : 0), in: Circle())
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .onHover { hover = $0 }
         .help(help)
         .accessibilityLabel(help.isEmpty ? icon : help)
@@ -54,7 +54,7 @@ struct PillButton: View {
             .background(prominent ? AnyShapeStyle(prefs.accent.opacity(hover ? 0.85 : 1)) : AnyShapeStyle(.white.opacity(hover ? 0.2 : 0.12)), in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .onHover { hover = $0 }
     }
 }
@@ -103,8 +103,8 @@ struct EmptyState: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(.white.opacity(0.35))
-            Text(text).font(.system(size: 12)).foregroundStyle(.white.opacity(0.6))
+            Image(systemName: icon).font(.system(size: 22)).foregroundStyle(.soft(0.35))
+            Text(text).font(.system(size: 12)).foregroundStyle(.soft(0.6))
                 .multilineTextAlignment(.center).frame(maxWidth: 380)
             HStack(spacing: 8) {
                 if let button { PillButton(title: button, prominent: true, action: action) }
@@ -123,16 +123,22 @@ struct DarkField: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.white.opacity(0.5)) }
-            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(.white.opacity(0.4)))
+            if let icon { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.soft(0.5)) }
+            TextField("", text: $text, prompt: Text(placeholder).foregroundStyle(.soft(0.4)))
                 .textFieldStyle(.plain).font(.system(size: 12)).foregroundStyle(.white).onSubmit(onSubmit)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .keyField()
     }
 }
 
-extension Text {
-    func dim(_ size: CGFloat = 11) -> some View { font(.system(size: size)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+extension ShapeStyle where Self == Color {
+    /// Grey for text and symbols on black. It gets lighter with larger text.
+    @MainActor static func soft(_ o: Double) -> Color { .white.opacity(o + (1 - o) * Prefs.shared.d.textSize.lift) }
+}
+
+@MainActor extension Text {
+    func dim(_ size: CGFloat = 11) -> some View { font(.system(size: size)).foregroundStyle(.soft(0.55)).lineLimit(1) }
     func strong(_ size: CGFloat = 12) -> some View { font(.system(size: size, weight: .semibold)).foregroundStyle(.white).lineLimit(1) }
 }

@@ -87,5 +87,30 @@ extension NotchBehaviour {
         #expect(p.currentProfile.slots == [.media, .toggles, .launcher] && h.steps.count == 2)
         h.undo(); h.undo()
         #expect(Launcher.items == all && p.currentProfile.slots == StarterSet.work.widgets)
+
+        // Let go far from the island, neither an app, nor a widget, nor an icon moves.
+        let modules = p.enabledModules, media = NSPoint(x: (f.width - w) / 2 + 40, y: top - 24)
+        let icon = NSPoint(x: f.width / 2 - CGFloat(modules.count - 1) / 2 * 35, y: f.height - (max(n.vm.notch.height, 34) + n.vm.module.contentHeight + 4 + NotchVM.tabBar / 2))
+        for from in [first, row, media, icon] { try await drag(from, NSPoint(x: from.x + step, y: 5)) }
+        #expect(Launcher.items == all && p.currentProfile.slots == StarterSet.work.widgets && p.enabledModules == modules && h.steps.isEmpty)
+        // The same way, but ending on the island, still works.
+        try await drag(media, NSPoint(x: media.x + step, y: media.y - 20))
+        #expect(p.currentProfile.slots == [.launcher, .media, .toggles])
+    }
+
+    @Test func appsAreFoundByTheirShortAndFullNames() {
+        let settings = "/System/Applications/System Settings.app", chrome = "/Applications/Google Chrome.app", word = "/Applications/Microsoft Word.app", s = AppSearch()
+        s.apps = [chrome, word, settings]
+        for q in ["Settings", "system settings", "System Settings", "sett"] { s.text = q; #expect(s.found == [settings], "\(q)") }
+        for q in ["Google Chrome", "chrome", "goo"] { s.text = q; #expect(s.found == [chrome], "\(q)") }
+        s.text = "microsoft word"; #expect(s.found == [word])
+        s.text = "app"; #expect(s.found.isEmpty)
+    }
+
+    @Test func dayProgressDoesNotCountWhatItCannotSee() {
+        #expect(DayModule.summary(events: 2, tasks: 3) == tr("%d events, %d tasks today", 2, 3))
+        #expect(DayModule.summary(events: nil, tasks: 3) == tr("%d tasks today", 3))
+        #expect(DayModule.summary(events: 0, tasks: nil) == tr("%d events today", 0))
+        #expect(DayModule.summary(events: nil, tasks: nil).isEmpty)
     }
 }

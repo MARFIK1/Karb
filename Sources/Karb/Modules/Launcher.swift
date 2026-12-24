@@ -25,6 +25,15 @@ import SwiftUI
         return n
     }
 
+    /// Everything an app may be called: under its icon, in Finder, and in English.
+    static func allNames(_ path: String) -> [String] {
+        if let n = searched[path] { return n }
+        var all = [name(path)]
+        for n in [FileManager.default.displayName(atPath: path), (path as NSString).lastPathComponent].map({ $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }) where !all.contains(n) { all.append(n) }
+        searched[path] = all
+        return all
+    }
+
     /// Safari in /Applications is a link, whose own icon has an arrow on it.
     static func icon(_ path: String) -> NSImage {
         if let i = icons[path] { return i }
@@ -33,7 +42,7 @@ import SwiftUI
         return i
     }
     /// Asked for on every step of a drag, so looked up only once.
-    private static var names: [String: String] = [:], icons: [String: NSImage] = [:]
+    private static var names: [String: String] = [:], searched: [String: [String]] = [:], icons: [String: NSImage] = [:]
 
     static func add(_ paths: [String]) {
         let new = paths.filter { !items.contains($0) }
@@ -81,9 +90,12 @@ struct GridDrag: Equatable {
     static let columns = 4
     var from: Int
     var by: CGSize
+    /// Away from the island: letting go there changes nothing.
+    var away = false
     static func place(_ i: Int, _ step: CGSize) -> CGSize { CGSize(width: CGFloat(i % columns) * step.width, height: CGFloat(i / columns) * step.height) }
 
     func target(_ count: Int, _ step: CGSize) -> Int {
+        if away { return from }
         let column = min(max(from % Self.columns + Int((by.width / step.width).rounded()), 0), Self.columns - 1)
         let row = min(max(from / Self.columns + Int((by.height / step.height).rounded()), 0), (count - 1) / Self.columns)
         return min(row * Self.columns + column, count - 1)
@@ -97,56 +109,82 @@ struct GridDrag: Equatable {
     }
 }
 
-struct LauncherWidget: View {
-    /// While customizing, a click removes an app, dragging moves it and "+" adds one.
-    var editing = false
-    @ObservedObject private var prefs = Prefs.shared
-    @EnvironmentObject private var vm: NotchVM
+/// Two rows of small things in a widget. While customizing, a click removes one, dragging moves it and "+" adds another.
+struct EditableGrid<Item: Hashable, Face: View, Working: View>: View {
+    let items: [Item]
+    let most: Int
+    let editing: Bool
+    /// Height of a row with and without names, and the space between rows.
+    let named: (row: CGFloat, gap: CGFloat), plain: (row: CGFloat, gap: CGFloat)
+    var gap: CGFloat = 4
+    /// From the middle of the cell to the minus sign.
+    var minus: CGFloat = -14
+    let name: (Item) -> String
+    /// What it looks like; nil is the "+". The flag says whether there is room for names.
+    let face: (Item?, Bool) -> Face
+    /// The working control, when not customizing.
+    let working: (Item, Bool) -> Working
+    let remove: (Item) -> Void, move: (Int, Int) -> Void
+    let add: (help: String, run: () -> Void)
     @State private var drag: GridDrag?
+    @EnvironmentObject private var vm: NotchVM
 
     var body: some View {
-        let items = Array(Launcher.items.prefix(Launcher.most))
         GeometryReader { g in
-            let named = (g.size.width - 12) / 4 >= 46
-            let step = CGSize(width: (g.size.width + 4) / 4, height: named ? 48 : 39)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: named ? 5 : 7) {
-                ForEach(Array(items.enumerated()), id: \.element) { i, p in
-                    let name = Launcher.name(p)
-                    Button { if !editing { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } else { withAnimation { Launcher.remove(p) } } } label: {
-                        cell(name, named) { Image(nsImage: Launcher.icon(p)).resizable() }
-                            .overlay(alignment: .top) {
-                                if editing, items.count > 1 {
-                                    Image(systemName: "minus.circle.fill").font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(.black, Color(white: 0.85)).offset(x: -14, y: -4)
-                                }
-                            }
-                    }
-                    .buttonStyle(.plain).help(editing ? tr("Remove %@", name) : name).accessibilityLabel(editing ? tr("Remove %@", name) : name)
-                    .offset(drag?.offset(i, items.count, step) ?? .zero)
-                    .zIndex(drag?.from == i ? 1 : 0)
-                    .animation(drag == nil || drag?.from == i ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: drag?.target(items.count, step))
-                    .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
-                        .onChanged { drag = GridDrag(from: i, by: $0.translation) }
-                        .onEnded { v in
-                            let to = GridDrag(from: i, by: v.translation).target(items.count, step)
-                            drag = nil
-                            Launcher.move(i, to)
-                        }, including: editing ? .all : .subviews)
+            let roomy = (g.size.width - 3 * gap) / 4 >= 46, size = roomy ? named : plain
+            let step = CGSize(width: (g.size.width + gap) / 4, height: size.row + size.gap)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: gap), count: 4), spacing: size.gap) {
+                ForEach(Array(items.enumerated()), id: \.element) { i, item in
+                    if editing { removable(i, item, roomy, step) } else { working(item, roomy) }
                 }
-                if editing, items.count < Launcher.most {
-                    Button { vm.pick(.app) } label: {
-                        cell(tr("Add"), named) { Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 8)) }
-                    }
-                    .buttonStyle(.plain).help(tr("Add an app")).accessibilityLabel(tr("Add an app"))
+                if editing, items.count < most {
+                    Button(action: add.run) { face(nil, roomy) }.buttonStyle(.notch).help(add.help).accessibilityLabel(add.help)
                 }
             }.frame(maxHeight: .infinity)
         }
-        .onAppear { if editing { SmallIcons.warm(Launcher.installed()) } }
     }
 
-    private func cell(_ name: String, _ named: Bool, _ icon: () -> some View) -> some View {
+    private func removable(_ i: Int, _ item: Item, _ roomy: Bool, _ step: CGSize) -> some View {
+        Button { withAnimation { remove(item) } } label: {
+            face(item, roomy).overlay(alignment: .top) {
+                if items.count > 1 { Image(systemName: "minus.circle.fill").font(.system(size: 13)).symbolRenderingMode(.palette).foregroundStyle(.black, Color(white: 0.85)).offset(x: minus, y: -4) }
+            }
+        }
+        .buttonStyle(.notch).help(tr("Remove %@", name(item))).accessibilityLabel(tr("Remove %@", name(item)))
+        .offset(drag?.offset(i, items.count, step) ?? .zero)
+        .zIndex(drag?.from == i ? 1 : 0)
+        .animation(drag == nil || drag?.from == i ? nil : Motion.calm(.spring(response: 0.28, dampingFraction: 0.85)), value: drag?.target(items.count, step))
+        .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
+            .onChanged { drag = GridDrag(from: i, by: $0.translation, away: !vm.reaches($0.location)) }
+            .onEnded { v in
+                let to = GridDrag(from: i, by: v.translation, away: !vm.reaches(v.location)).target(items.count, step)
+                drag = nil
+                move(i, to)
+            })
+    }
+}
+
+struct LauncherWidget: View {
+    var editing = false
+    @ObservedObject private var prefs = Prefs.shared
+    @EnvironmentObject private var vm: NotchVM
+
+    var body: some View {
+        EditableGrid(items: Array(Launcher.items.prefix(Launcher.most)), most: Launcher.most, editing: editing, named: (43, 5), plain: (32, 7), name: Launcher.name,
+                     face: { p, named in cell(p, named) },
+                     working: { p, named in Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { cell(p, named) }.buttonStyle(.notch).help(Launcher.name(p)).accessibilityLabel(Launcher.name(p)) },
+                     remove: Launcher.remove, move: Launcher.move, add: (tr("Add an app"), { vm.pick(.app) }))
+            .onAppear { if editing { SmallIcons.warm(Launcher.installed()) } }
+    }
+
+    private func cell(_ path: String?, _ named: Bool) -> some View {
         VStack(spacing: 1) {
-            icon().frame(width: named ? 30 : 32, height: named ? 30 : 32)
-            if named { WidgetLabel(text: name) }
+            Group {
+                if let path { Image(nsImage: Launcher.icon(path)).resizable() } else {
+                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).frame(maxWidth: .infinity, maxHeight: .infinity).background(.white.opacity(0.15), in: RoundedRectangle(cornerRadius: 8))
+                }
+            }.frame(width: named ? 30 : 32, height: named ? 30 : 32)
+            if named { WidgetLabel(text: path.map(Launcher.name) ?? tr("Add")) }
         }.foregroundStyle(.white).frame(maxWidth: .infinity).contentShape(Rectangle())
     }
 }
@@ -165,9 +203,9 @@ struct LauncherWidget: View {
         // Names that start with it come first, then those with such a word, then the rest.
         var ranked: [[String]] = [[], [], []]
         for p in apps {
-            let n = Launcher.name(p)
+            let n = Launcher.allNames(p)
             func starts(_ t: some StringProtocol) -> Bool { t.range(of: q, options: [.caseInsensitive, .diacriticInsensitive, .anchored]) != nil }
-            if starts(n) { ranked[0].append(p) } else if n.split(separator: " ").contains(where: { starts($0) }) { ranked[1].append(p) } else if n.localizedStandardContains(q) { ranked[2].append(p) }
+            if n.contains(where: { starts($0) }) { ranked[0].append(p) } else if n.contains(where: { $0.split(separator: " ").contains { starts($0) } }) { ranked[1].append(p) } else if n.contains(where: { $0.localizedStandardContains(q) }) { ranked[2].append(p) }
         }
         return ranked.flatMap { $0 }
     }
@@ -179,10 +217,10 @@ struct AppSearchField: View {
     @FocusState private var focus: Bool
 
     var body: some View {
-        TextField("", text: $search.text, prompt: Text(tr("Search")).foregroundStyle(.white.opacity(0.45)))
+        TextField("", text: $search.text, prompt: Text(tr("Search")).foregroundStyle(.soft(0.45)))
             .textFieldStyle(.plain).font(.system(size: 11.5)).foregroundStyle(.white).focused($focus)
             .padding(.horizontal, 10).frame(maxWidth: 170).frame(height: 22)
-            .background(.white.opacity(0.12), in: Capsule())
+            .background(.white.opacity(0.12), in: Capsule()).keyField()
             .accessibilityLabel(tr("Search"))
             .onSubmit { if !search.text.isEmpty, let p = search.found.first { withAnimation { Launcher.add([p]); vm.picking = nil } } }
             .onAppear {
@@ -290,7 +328,7 @@ private struct AppCell: View, Equatable {
         Button(action: add) {
             VStack(spacing: 1) {
                 SmallIcon(path: path).frame(width: 30, height: 30)
-                Text(name).font(.system(size: 9.5, weight: .medium)).foregroundStyle(on ? .black : .white.opacity(0.85)).lineLimit(1).frame(height: 12)
+                Text(name).font(.system(size: 9.5, weight: .medium)).foregroundStyle(on ? .black : .soft(0.85)).lineLimit(1).frame(height: 12)
             }
             .padding(.horizontal, 4)
             .frame(maxWidth: .infinity).frame(height: AppPicker.row - 2)
@@ -298,51 +336,12 @@ private struct AppCell: View, Equatable {
             .padding(1)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(name)
+        .buttonStyle(.notch).accessibilityLabel(name)
     }
 }
 
 /// The name under an icon in a widget.
 struct WidgetLabel: View {
     let text: String
-    var body: some View { Text(text).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.white.opacity(0.8)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 12) }
-}
-
-struct TogglesWidget: View {
-    @ObservedObject private var q = QuickToggles.shared
-    @EnvironmentObject private var vm: NotchVM
-    var body: some View {
-        GeometryReader { g in
-            let named = (g.size.width - 12) / 3 >= 44
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: named ? 5 : 7) {
-                // The open notch would be in the way of the picture.
-                action("camera.viewfinder", tr("Screenshot"), tr("Take a screenshot"), false, named) { vm.close(); NSWorkspace.shared.open(URL(fileURLWithPath: Launcher.screenshot)) }
-                action("arrow.down.circle", tr("Downloads"), tr("Open the Downloads folder"), false, named) { if let u = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first { NSWorkspace.shared.open(u) } }
-                action("circle.lefthalf.filled", tr("Dark mode"), tr("Dark or light mode"), q.dark, named) { q.toggleDark() }
-                action("cup.and.saucer.fill", tr("Stay awake"), tr("Keep awake"), q.awake, named) { q.toggleAwake() }
-                action(q.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", tr("Mute"), tr("Mute sound"), q.muted, named) { q.toggleMute() }
-                Menu {
-                    ForEach([15, 30, 60, 120], id: \.self) { m in Button(durationText(Double(m) * 60)) { q.setSleep(minutes: m) } }
-                    if q.sleepAt != nil { Button(tr("Cancel sleep timer")) { q.setSleep(minutes: nil) } }
-                } label: { ToggleFace(icon: "moon.zzz.fill", title: named ? tr("Sleep timer") : nil, on: q.sleepAt != nil) }
-                    .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).help(q.sleepAt.map { tr("Sleeps at %@", $0.clock) } ?? tr("Sleep timer")).accessibilityLabel(tr("Sleep timer"))
-            }.frame(maxHeight: .infinity)
-        }
-        .onAppear { q.refresh() }
-        .onReceive(DistributedNotificationCenter.default().publisher(for: .init("AppleInterfaceThemeChangedNotification")).receive(on: RunLoop.main)) { _ in q.refresh() }
-    }
-    private func action(_ icon: String, _ title: String, _ help: String, _ on: Bool, _ named: Bool, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { ToggleFace(icon: icon, title: named ? title : nil, on: on) }.buttonStyle(.plain).help(help).accessibilityLabel(help).accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-struct ToggleFace: View {
-    let icon: String, title: String?, on: Bool
-    @ObservedObject private var prefs = Prefs.shared
-    var body: some View {
-        VStack(spacing: 1) {
-            Image(systemName: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(on ? .black : .white).frame(maxWidth: .infinity).frame(height: title == nil ? 36 : 30).background(on ? prefs.accent : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10))
-            if let title { WidgetLabel(text: title) }
-        }.contentShape(Rectangle())
-    }
+    var body: some View { Text(text).font(.system(size: 9.5, weight: .medium)).foregroundStyle(.soft(0.8)).lineLimit(1).minimumScaleFactor(0.8).frame(height: 12) }
 }

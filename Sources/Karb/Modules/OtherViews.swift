@@ -154,6 +154,7 @@ struct SessionView: View {
     let session: HealthService.Session
     @ObservedObject private var h = HealthService.shared
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var motion = Motion.shared
     private var stretches: [String] { [tr("Roll your shoulders slowly"), tr("Tilt your head left, then right"), tr("Reach both arms overhead"), tr("Twist gently to each side"), tr("Stretch your wrists")] }
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 30)) { t in
@@ -161,7 +162,9 @@ struct SessionView: View {
             HStack(spacing: 40) {
                 if session == .breathing {
                     let c = e.truncatingRemainder(dividingBy: 12), s = c < 4 ? c / 4 : c < 6 ? 1 : 1 - (c - 6) / 6
-                    Circle().fill(Color(hex: "#C77DFF").opacity(0.35)).overlay(Circle().stroke(Color(hex: "#C77DFF"), lineWidth: 2)).frame(width: 60 + 70 * s, height: 60 + 70 * s).frame(width: 140, height: 140)
+                    // With Reduce motion the circle gets brighter and darker instead of growing.
+                    let d = motion.reduced ? 110 : 60 + 70 * s
+                    Circle().fill(Color(hex: "#C77DFF").opacity(motion.reduced ? 0.1 + 0.5 * s : 0.35)).overlay(Circle().stroke(Color(hex: "#C77DFF"), lineWidth: 2)).frame(width: d, height: d).frame(width: 140, height: 140)
                     label(c < 4 ? tr("Breathe in") : c < 6 ? tr("Hold") : tr("Breathe out"), e)
                 } else {
                     let total = session == .movement ? 180.0 : 100.0
@@ -196,7 +199,7 @@ struct WeatherModule: View {
                     if w.configured { IconButton(icon: "xmark", help: tr("Close")) { searching = false } }
                 }
                 ScrollView { VStack(spacing: 3) { ForEach(places) { p in
-                    Button { w.choose(p); searching = false; places = [] } label: { HStack { Text(p.name).strong(); Text(p.detail).dim(); Spacer() }.padding(6).contentShape(Rectangle()) }.buttonStyle(.plain)
+                    Button { w.choose(p); searching = false; places = [] } label: { HStack { Text(p.name).strong(); Text(p.detail).dim(); Spacer() }.padding(6).contentShape(Rectangle()) }.buttonStyle(.notch)
                 } } }
                 if let e = w.error { Text(e).dim() }
             }.padding(.vertical, 8)
@@ -206,8 +209,8 @@ struct WeatherModule: View {
                     Image(systemName: Forecast.symbol(f.code, day: f.isDay)).symbolRenderingMode(.multicolor).font(.system(size: 34))
                     Text("\(Int(f.temp.rounded()))°").font(.system(size: 38, weight: .medium, design: .rounded)).foregroundStyle(.white)
                     VStack(alignment: .leading, spacing: 1) {
-                        Button { searching = true } label: { HStack(spacing: 4) { Text(prefs.d.weatherCity).strong(13); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(.white.opacity(0.7)) } }.buttonStyle(.plain)
-                        Text(Forecast.text(f.code) + " · " + tr("feels like %d°", Int(f.feels.rounded()))).font(.system(size: 11)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                        Button { searching = true } label: { HStack(spacing: 4) { Text(prefs.d.weatherCity).strong(13); Image(systemName: "chevron.down").font(.system(size: 8)).foregroundStyle(.soft(0.7)) } }.buttonStyle(.notch)
+                        Text(Forecast.text(f.code) + " · " + tr("feels like %d°", Int(f.feels.rounded()))).font(.system(size: 11)).foregroundStyle(.soft(0.85)).lineLimit(1)
                     }
                     Spacer()
                     VStack(alignment: .leading, spacing: 3) { chip("humidity.fill", "\(f.humidity)%"); chip("wind", "\(Int(f.wind)) km/h") }
@@ -225,7 +228,7 @@ struct WeatherModule: View {
             .padding(.vertical, 4)
         } else { EmptyState(icon: "cloud", text: w.error ?? tr("Loading the forecast…"), button: w.error == nil ? nil : tr("Try again")) { Task { await w.refresh() } } }
     }
-    private func chip(_ i: String, _ t: String) -> some View { HStack(spacing: 4) { Image(systemName: i).font(.system(size: 9.5)).frame(width: 13); Text(t).font(.system(size: 10.5, weight: .medium)).monospacedDigit() }.foregroundStyle(.white.opacity(0.9)) }
+    private func chip(_ i: String, _ t: String) -> some View { HStack(spacing: 4) { Image(systemName: i).font(.system(size: 9.5)).frame(width: 13); Text(t).font(.system(size: 10.5, weight: .medium)).monospacedDigit() }.foregroundStyle(.soft(0.9)) }
     private func cell(_ a: String, _ s: String, _ b: String, _ c: String) -> some View {
         VStack(spacing: 3) { Text(a).font(.system(size: 9.5)).opacity(0.8).lineLimit(1); Image(systemName: s).symbolRenderingMode(.multicolor).font(.system(size: 14)).frame(height: 17); Text(b).font(.system(size: 11, weight: .semibold)); Text(c).font(.system(size: 9)).opacity(0.7) }.foregroundStyle(.white).frame(maxWidth: .infinity)
     }
@@ -238,19 +241,19 @@ struct NotificationsModule: View {
     var body: some View {
         Group {
             if !prefs.isOn(.notifications) { AsleepState(module: .notifications) }
-            else if !trusted { EmptyState(icon: "bell.badge", text: tr("To collect notifications here, Karb needs Accessibility access. It reads banners only while they are on screen."), button: tr("Allow in System Settings")) { AX.prompt() } }
+            else if !trusted { EmptyState(icon: "bell.badge", text: tr("To collect notifications here, Karb needs Accessibility access. It reads banners only while they are on screen."), button: tr("Allow in System Settings")) { AX.ask() } }
             else if n.items.isEmpty { EmptyState(icon: "bell", text: tr("No notifications yet. New ones will appear here.")) }
             else {
                 VStack(spacing: 6) {
                     HStack { Text(tr("%d notifications", n.items.count)).dim(); Spacer(); PillButton(title: tr("Clear all")) { withAnimation { n.items = []; n.unread = 0 } } }
                     ScrollView(showsIndicators: false) { VStack(spacing: 6) { ForEach(n.items) { i in
                         HStack(spacing: 10) {
-                            if let img = i.icon { Image(nsImage: img).resizable().frame(width: 28, height: 28) } else { Image(systemName: "app.badge").font(.system(size: 18)).foregroundStyle(.white.opacity(0.6)).frame(width: 28) }
-                            VStack(alignment: .leading, spacing: 1) { Text(i.title).strong(); Text(i.body).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(2) }
+                            if let img = i.icon { Image(nsImage: img).resizable().frame(width: 28, height: 28) } else { Image(systemName: "app.badge").font(.system(size: 18)).foregroundStyle(.soft(0.6)).frame(width: 28) }
+                            VStack(alignment: .leading, spacing: 1) { Text(i.title).strong(); Text(i.body).font(.system(size: 11)).foregroundStyle(.soft(0.7)).lineLimit(2) }
                             Spacer(minLength: 0)
                             Text(i.date.clock).dim(10)
                             IconButton(icon: "xmark", size: 9, box: 20, help: tr("Dismiss")) { withAnimation { n.items.removeAll { $0.id == i.id } } }
-                        }.card(12, padding: 8).onTapGesture { n.open(i) }
+                        }.card(12, padding: 8).onTapGesture { n.open(i) }.keyTarget { n.open(i) }
                     } } }
                 }.padding(.vertical, 6)
             }
@@ -276,18 +279,18 @@ struct AICodingModule: View {
                             Circle().fill(x.status.color).frame(width: 8, height: 8)
                             VStack(alignment: .leading, spacing: 1) { Text(x.title).strong(11.5); Text("\(x.project) · \(x.status.text)").dim(10) }
                             Spacer(minLength: 0)
-                        }.padding(8).background(.white.opacity(x.id == cur.id ? 0.13 : 0.001), in: RoundedRectangle(cornerRadius: 9)).onTapGesture { selected = x.id }
+                        }.padding(8).background(.white.opacity(x.id == cur.id ? 0.13 : 0.001), in: RoundedRectangle(cornerRadius: 9)).onTapGesture { selected = x.id }.keyTarget { selected = x.id }
                     } } }.frame(width: 250)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text(cur.project).strong(); if !cur.branch.isEmpty, cur.branch != "HEAD" { Label(cur.branch, systemImage: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).lineLimit(1) }
+                            Text(cur.project).strong(); if !cur.branch.isEmpty, cur.branch != "HEAD" { Label(cur.branch, systemImage: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.soft(0.55)).lineLimit(1) }
                             Spacer()
                             // This is a view of the sessions; writing happens in Claude itself.
                             if let app = Self.app { PillButton(title: tr("Open Claude"), icon: "arrow.up.forward.app") { NSWorkspace.shared.openApplication(at: app, configuration: .init()) } }
                             IconButton(icon: "folder", help: tr("Show in Finder")) { NSWorkspace.shared.open(URL(fileURLWithPath: cur.cwd)) }
                         }
                         ScrollView(showsIndicators: false) { VStack(spacing: 6) { ForEach(cur.messages) { m in
-                            Text(m.text).font(.system(size: 11)).foregroundStyle(.white.opacity(0.92)).textSelection(.enabled).lineLimit(12)
+                            Text(m.text).font(.system(size: 11)).foregroundStyle(.soft(0.92)).textSelection(.enabled).lineLimit(12)
                                 .padding(8).background(m.fromUser ? prefs.accent.opacity(0.25) : .white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
                                 .frame(maxWidth: .infinity, alignment: m.fromUser ? .trailing : .leading)
                         } } }.defaultScrollAnchor(.bottom)
@@ -303,18 +306,18 @@ struct CodeHostingModule: View {
     @ObservedObject private var prefs = Prefs.shared
     var body: some View {
         if !prefs.isOn(.codeHosting) { AsleepState(module: .codeHosting) }
-        else if !c.configured { EmptyState(icon: "arrow.triangle.pull", text: tr("See pull requests that wait for your review. Add a GitHub or GitLab token in Settings."), button: tr("Open Settings")) { SettingsWindow.show(.code) } } else {
+        else if !c.configured { EmptyState(icon: "arrow.triangle.pull", text: tr("See pull requests that wait for your review. Add a GitHub or GitLab token in Settings."), button: tr("Open Settings")) { SettingsWindow.show(.tools, fold: SettingsTool.code.fold) } } else {
             VStack(spacing: 6) {
                 HStack { Text(tr("%d waiting for you", c.items.filter { !$0.mine }.count)).dim(); if let e = c.error { Text(e).font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1) }; Spacer(); IconButton(icon: "arrow.clockwise", active: c.loading, help: tr("Refresh")) { Task { await c.refresh() } } }
                 if c.items.isEmpty { EmptyState(icon: "checkmark.seal", text: tr("Nothing to review.")) } else {
                     ScrollView(showsIndicators: false) { VStack(spacing: 5) { ForEach(c.items) { i in
                         HStack(spacing: 10) {
-                            Image(systemName: i.mine ? "person.fill" : "eye.fill").font(.system(size: 11)).foregroundStyle(i.mine ? .white.opacity(0.5) : .green).frame(width: 16)
+                            Image(systemName: i.mine ? "person.fill" : "eye.fill").font(.system(size: 11)).foregroundStyle(i.mine ? .soft(0.5) : .green).frame(width: 16)
                             VStack(alignment: .leading, spacing: 1) { Text(i.title).strong(); Text("\(i.repo) #\(i.number) · \(i.author)").dim(10.5) }
                             Spacer()
                             if i.draft { Text(tr("Draft")).dim(10) }
                             Text(i.updated, format: .relative(presentation: .numeric, unitsStyle: .narrow)).dim(10)
-                        }.card(11, padding: 8).onTapGesture { NSWorkspace.shared.open(i.url) }
+                        }.card(11, padding: 8).onTapGesture { NSWorkspace.shared.open(i.url) }.keyTarget { NSWorkspace.shared.open(i.url) }
                     } } }
                 }
             }.padding(.vertical, 6)
@@ -346,7 +349,7 @@ struct TranslationModule: View {
                 PillButton(title: busy ? tr("Translating…") : tr("Translate"), prominent: true, action: go)
             }.controlSize(.small)
             HStack(spacing: 10) {
-                TextEditor(text: $input).font(.system(size: 13)).foregroundStyle(.white).scrollContentBackground(.hidden).card(padding: 8)
+                TextEditor(text: $input).font(.system(size: 13)).foregroundStyle(.white).scrollContentBackground(.hidden).card(padding: 8).keyField()
                 ZStack(alignment: .bottomTrailing) {
                     ScrollView { Text(output).font(.system(size: 13)).foregroundStyle(.white).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.card(padding: 10)
                     if !output.isEmpty { IconButton(icon: "doc.on.doc", help: tr("Copy")) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(output, forType: .string) }.padding(6) }
@@ -422,13 +425,13 @@ struct ShelfItem: View {
     var body: some View {
         VStack(spacing: 6) {
             Image(nsImage: s.thumbs[url] ?? NSWorkspace.shared.icon(for: .init(filenameExtension: url.pathExtension) ?? .data)).resizable().aspectRatio(contentMode: .fit).frame(width: 62, height: 62)
-            Text(url.lastPathComponent).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.85)).lineLimit(2).multilineTextAlignment(.center).frame(width: 88, height: 28, alignment: .top)
+            Text(url.lastPathComponent).font(.system(size: 10.5)).foregroundStyle(.soft(0.85)).lineLimit(2).multilineTextAlignment(.center).frame(width: 88, height: 28, alignment: .top)
         }
         .padding(8).background(.white.opacity(hover ? 0.12 : 0.05), in: RoundedRectangle(cornerRadius: 14))
         .overlay(alignment: .topTrailing) { if hover { IconButton(icon: "xmark.circle.fill", size: 13, box: 22, help: tr("Remove from the shelf")) { withAnimation { s.remove(url) } } } }
         .onHover { hover = $0 }
         .onDrag { NSItemProvider(contentsOf: url) ?? NSItemProvider() }
-        .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(url) }.keyTarget { NSWorkspace.shared.open(url) }
         .help(url.path)
     }
 }
@@ -436,21 +439,41 @@ struct ShelfItem: View {
 struct BluetoothModule: View {
     @ObservedObject private var b = BluetoothService.shared
     var body: some View {
-        if !b.allowed { EmptyState(icon: "headphones", text: tr("See battery levels of your headphones, mouse and keyboard."), button: tr("Allow Bluetooth")) { b.enable() } }
-        else if b.devices.isEmpty { EmptyState(icon: "headphones", text: tr("Nothing is connected."), button: tr("Check again")) { Task { await b.refresh() } } }
-        else {
-            ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: 12) { ForEach(b.devices) { d in
-                VStack(spacing: 8) {
-                    Image(systemName: d.icon).font(.system(size: 26)).foregroundStyle(.white).frame(height: 32)
-                    Text(d.name).strong(11.5)
-                    HStack(spacing: 10) {
-                        if d.levels.isEmpty { Text(tr("Connected")).dim(10.5) }
-                        ForEach(d.levels, id: \.0) { l, v in
-                            VStack(spacing: 2) { Ring(value: Double(v) / 100, color: v <= 20 ? .red : .green, width: 3).frame(width: 26, height: 26).overlay(Text("\(v)").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white)); if !l.isEmpty { Text(l).dim(9) } }
-                        }
-                    }
-                }.frame(minWidth: 130).card(16, padding: 14)
-            } } }.frame(maxHeight: .infinity)
+        Group {
+            if !b.allowed { EmptyState(icon: "headphones", text: tr("Connect your headphones and see battery levels."), button: tr("Allow Bluetooth")) { b.enable() } }
+            else if !b.on { EmptyState(icon: "headphones", text: tr("Bluetooth is off."), button: tr("Turn on")) { Task { await b.setPower(true) } } }
+            else if b.devices.isEmpty { EmptyState(icon: "headphones", text: tr("No devices yet. Add one in Bluetooth settings."), button: tr("Open Bluetooth settings")) { b.openSettings() } }
+            else {
+                let list = LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: b.devices.count > 3 ? 2 : 1), spacing: 6) { ForEach(b.devices) { row($0) } }
+                ViewThatFits(in: .vertical) { list; ScrollView(showsIndicators: false) { list } }.frame(maxHeight: .infinity)
+            }
+        }
+        .task { if b.allowed, !Demo.active { await b.refresh() } }
+    }
+
+    private func row(_ d: BTDevice) -> some View {
+        let busy = b.busy.contains(d.id)
+        return HStack(spacing: 10) {
+            Image(systemName: d.icon).font(.system(size: 17)).foregroundStyle(.soft(d.connected ? 1 : 0.6)).frame(width: 26)
+            VStack(alignment: .leading, spacing: 1) { Text(d.name).strong(12).lineLimit(1); status(d, busy).font(.system(size: 10.5)).lineLimit(1) }
+            Spacer(minLength: 4)
+            if !d.connected || !d.isInput {
+                PillButton(title: d.connected ? tr("Disconnect") : tr("Connect")) { Task { await b.toggle(d) } }.fixedSize().disabled(busy).opacity(busy ? 0.4 : 1)
+                    .accessibilityLabel(d.connected ? tr("Disconnect %@", d.name) : tr("Connect %@", d.name))
+            }
+        }
+        .padding(.horizontal, 12).frame(height: 44)
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func status(_ d: BTDevice, _ busy: Bool) -> Text {
+        if busy { return Text(tr("Connecting…")).foregroundStyle(.soft(0.55)) }
+        if b.failed == d.id { return Text(tr("No answer. Is it on and nearby?")).foregroundStyle(.orange) }
+        if !d.connected { return Text(tr("Not connected")).foregroundStyle(.soft(0.55)) }
+        // A battery level already says that it is connected.
+        return d.levels.isEmpty ? Text(tr("Connected")).foregroundStyle(.soft(0.55)) : d.levels.enumerated().reduce(Text("")) { t, e in
+            let l = e.element
+            return t + Text(e.offset == 0 ? "" : "  ·  ").foregroundStyle(.soft(0.35)) + Text((l.0.isEmpty ? "" : l.0 + " ") + "\(l.1)%").foregroundStyle(l.1 <= 20 ? .red : .soft(0.85))
         }
     }
 }
@@ -475,7 +498,7 @@ struct SystemModule: View {
     private func gb(_ b: Double) -> String { String(format: b < 100e9 ? "%.1f" : "%.0f", b / 1e9) }
     private func rate(_ b: Double) -> String { b > 1e6 ? String(format: "%.1f MB/s", b / 1e6) : String(format: "%.0f KB/s", b / 1e3) }
     private func tile<C: View>(_ i: String, _ t: String, _ v: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) { HStack(spacing: 5) { Image(systemName: i).font(.system(size: 11)).foregroundStyle(.white.opacity(0.6)); Text(t).dim(11) }; if !v.isEmpty { Text(v).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white) }; Spacer(minLength: 0); c() }
+        VStack(alignment: .leading, spacing: 8) { HStack(spacing: 5) { Image(systemName: i).font(.system(size: 11)).foregroundStyle(.soft(0.6)); Text(t).dim(11) }; if !v.isEmpty { Text(v).font(.system(size: 20, weight: .semibold, design: .rounded)).monospacedDigit().foregroundStyle(.white) }; Spacer(minLength: 0); c() }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading).card(14, padding: 11)
     }
 }

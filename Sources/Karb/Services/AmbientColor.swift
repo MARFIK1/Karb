@@ -123,6 +123,7 @@ struct ColorSense {
     func follow() {
         Prefs.shared.$d.map(\.frameMode).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] in self?.apply($0) }.store(in: &bag)
         Prefs.shared.$d.map(\.accentHex).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh(.accent) }.store(in: &bag)
+        Prefs.shared.$d.map(\.coverButtons).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh(.cover) }.store(in: &bag)
         // Between two songs players report a short pause, which should not make the frame blink.
         let m = MediaService.shared
         m.$playing.removeDuplicates().map { _ in () }.merge(with: m.$tint.map { _ in () }).debounce(for: .milliseconds(500), scheduler: RunLoop.main)
@@ -136,13 +137,15 @@ struct ColorSense {
         let saved = Prefs.shared.d.frameColor
         switch mode {
         case .off: set(nil)
-        case .accent: set(Prefs.shared.accent)
+        case .accent: set(Prefs.shared.chosenAccent)
         case .cover: set(MediaService.shared.playing ? MediaService.shared.tint : nil)
         case .saved: set(saved.isEmpty ? nil : Color(hex: saved))
         // Only a colour that was held or picked stays for its time.
         case .live: if last == .accent || last == .cover { set(nil) } else if color != nil { expire() }
         }
         last = mode
+        let p = Prefs.shared, tint = mode == .cover && p.d.coverButtons && MediaService.shared.playing ? MediaService.shared.tint.readableOnBlack : nil
+        if p.coverAccent != tint { withAnimation(.easeInOut(duration: 0.8)) { p.coverAccent = tint } }
     }
     func listen(_ on: Bool) { on ? start() : stop() }
 

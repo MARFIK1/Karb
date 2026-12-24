@@ -12,6 +12,7 @@ struct DashboardModule: View {
             switch vm.picking {
             case .widget(let pick): WidgetPicker(pick: pick).transition(.opacity)
             case .app: AppPicker(search: vm.search).transition(.opacity)
+            case .action: ActionPicker().transition(.opacity)
             case nil: cards.transition(.opacity)
             }
         }.padding(.vertical, 6)
@@ -26,8 +27,8 @@ struct DashboardModule: View {
                     WidgetCard(widget: w).allowsHitTesting(!vm.arranging)
                         .overlay { if vm.arranging { tools(i, w, slots.count, step) } }
                         .frame(width: max(step - 10, 0), height: g.size.height)
-                        // The Apps widget has things to drag inside, so only its top row moves it.
-                        .reorderable(vm.arranging && w != .launcher, i, slots.count, step: step, $drag, move: move)
+                        // Some widgets have things to drag inside, so only their top row moves them.
+                        .reorderable(vm.arranging && !w.editsInside, i, slots.count, step: step, $drag, reaches: vm.reaches, move: move)
                 }
             }
         }
@@ -39,23 +40,27 @@ struct DashboardModule: View {
 
     private func tools(_ i: Int, _ w: WidgetID, _ count: Int, _ step: CGFloat) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(w == .launcher ? 1 : 0.88))
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(w.editsInside ? 1 : 0.96))
             RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(prefs.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-            if w == .launcher {
+            if w.editsInside {
                 VStack(spacing: 7) {
-                    HStack(spacing: 6) { grip; picker(i, w); Spacer(minLength: 0); buttons(i, w, count) }.frame(height: 18).contentShape(Rectangle())
-                        .highPriorityGesture(rowDrag(i, count, step: step, $drag, move: move))
-                    LauncherWidget(editing: true)
+                    // With four widgets there is not enough room for all of it.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { grip; picker(i, w); Spacer(minLength: 0); buttons(i, w, count) }
+                        HStack(spacing: 0) { picker(i, w, tight: true); Spacer(minLength: 0); buttons(i, w, count) }
+                    }.frame(height: 18).contentShape(Rectangle())
+                        .highPriorityGesture(rowDrag(i, count, step: step, $drag, reaches: vm.reaches, move: move))
+                    if w == .launcher { LauncherWidget(editing: true) } else { TogglesWidget(editing: true) }
                 }.padding(11)
             } else { VStack(spacing: 9) { grip; picker(i, w); HStack(spacing: 8) { buttons(i, w, count) } } }
         }.contentShape(Rectangle())
     }
-    private var grip: some View { Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7)) }
-    private func picker(_ i: Int, _ w: WidgetID) -> some View {
+    private var grip: some View { Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .semibold)).foregroundStyle(.soft(0.7)) }
+    private func picker(_ i: Int, _ w: WidgetID, tight: Bool = false) -> some View {
         Button { vm.pick(.widget(WidgetPick(slot: i, adding: false))) } label: {
-            HStack(spacing: 4) { Text(w.title).font(.system(size: 12, weight: .semibold)).lineLimit(1); Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
+            HStack(spacing: 4) { Text(w.title).font(.system(size: tight ? 11 : 12, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8); Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
                 .foregroundStyle(prefs.accent).padding(.vertical, 3).contentShape(Rectangle())
-        }.buttonStyle(.plain).fixedSize().accessibilityLabel(tr("Change %@", w.title))
+        }.buttonStyle(.notch).fixedSize(horizontal: !tight, vertical: true).accessibilityLabel(tr("Change %@", w.title))
     }
     @ViewBuilder private func buttons(_ i: Int, _ w: WidgetID, _ count: Int) -> some View {
         if count > 1 { IconButton(icon: "minus", help: tr("Remove")) { withAnimation { prefs.editSlots(tr("Removed: %@", w.title)) { _ = $0.remove(at: i) } } } }
@@ -88,46 +93,63 @@ struct WidgetPicker: View {
     let pick: WidgetPick
     @EnvironmentObject private var vm: NotchVM
     @ObservedObject private var prefs = Prefs.shared
-    @State private var over: Int?
     static let all = WidgetID.allCases.filter { $0 != .empty }
     static let columns = 5
     static var rows: Int { (all.count + columns - 1) / columns }
 
-    /// The cells touch each other, so the highlight never goes out between two of them.
-    static func index(at p: CGPoint, in size: CGSize) -> Int? {
-        guard size.width > 0, size.height > 0, CGRect(origin: .zero, size: size).contains(p) else { return nil }
-        let i = Int(p.y / size.height * CGFloat(rows)) * columns + Int(p.x / size.width * CGFloat(columns))
-        return all.indices.contains(i) ? i : nil
-    }
+    static func index(at p: CGPoint, in size: CGSize) -> Int? { gridIndex(at: p, in: size, columns: columns, rows: rows, count: all.count) }
 
     var body: some View {
         let used = Set(prefs.currentProfile.slots)
+        PickGrid(items: Self.all, columns: Self.columns, rows: Self.rows, icon: \.icon, title: \.title, used: used.contains) { w in
+            withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { pick.apply(w); vm.picking = nil }
+        }
+    }
+}
+
+/// The cells touch each other, so the highlight never goes out between two of them.
+func gridIndex(at p: CGPoint, in size: CGSize, columns: Int, rows: Int, count: Int) -> Int? {
+    guard size.width > 0, size.height > 0, CGRect(origin: .zero, size: size).contains(p) else { return nil }
+    let i = Int(p.y / size.height * CGFloat(rows)) * columns + Int(p.x / size.width * CGFloat(columns))
+    return i < count ? i : nil
+}
+
+/// Tiles to choose one from, filling the space of the dashboard.
+struct PickGrid<Item: Hashable>: View {
+    let items: [Item], columns: Int, rows: Int
+    let icon: (Item) -> String, title: (Item) -> String, used: (Item) -> Bool
+    let choose: (Item) -> Void
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var over: Int?
+
+    var body: some View {
         GeometryReader { g in
             VStack(spacing: 0) {
-                ForEach(0..<Self.rows, id: \.self) { r in
+                ForEach(0..<rows, id: \.self) { r in
                     HStack(spacing: 0) {
-                        ForEach(0..<Self.columns, id: \.self) { c in
-                            let i = r * Self.columns + c
-                            if i < Self.all.count { tile(Self.all[i], on: over == i, used: used.contains(Self.all[i])) } else { Color.clear }
+                        ForEach(0..<columns, id: \.self) { c in
+                            let i = r * columns + c
+                            if i < items.count { tile(items[i], on: over == i) } else { Color.clear }
                         }
                     }
                 }
             }
             .contentShape(Rectangle())
             .onContinuousHover { phase in
-                let i: Int? = if case .active(let p) = phase { Self.index(at: p, in: g.size) } else { nil }
+                let i: Int? = if case .active(let p) = phase { gridIndex(at: p, in: g.size, columns: columns, rows: rows, count: items.count) } else { nil }
                 if i != over { over = i }
             }
         }
     }
 
-    private func tile(_ w: WidgetID, on: Bool, used: Bool) -> some View {
-        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { pick.apply(w); vm.picking = nil } } label: {
+    private func tile(_ item: Item, on: Bool) -> some View {
+        let used = used(item)
+        return Button { choose(item) } label: {
             HStack(spacing: 7) {
-                (on ? Color.black : prefs.accent).frame(width: 22, height: 20).mask { Image(systemName: w.icon).font(.system(size: 13, weight: .medium)) }
-                Text(w.title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(on ? .black : .white).lineLimit(1).minimumScaleFactor(0.8)
+                (on ? Color.black : prefs.accent).frame(width: 22, height: 20).mask { Glyph(name: icon(item)) }
+                Text(title(item)).font(.system(size: 11.5, weight: .medium)).foregroundStyle(on ? .black : .white).lineLimit(1).minimumScaleFactor(0.8)
                 Spacer(minLength: 0)
-                if used { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(on ? .black.opacity(0.7) : .white.opacity(0.5)) }
+                if used { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(on ? .black.opacity(0.7) : .soft(0.5)) }
             }
             .padding(.horizontal, 9)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -135,8 +157,8 @@ struct WidgetPicker: View {
             .padding(3)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel(w.title).accessibilityAddTraits(used ? .isSelected : [])
+        .buttonStyle(.notch)
+        .accessibilityLabel(title(item)).accessibilityAddTraits(used ? .isSelected : [])
     }
 }
 
@@ -144,27 +166,29 @@ struct WidgetPicker: View {
 struct RowDrag: Equatable {
     var from: Int
     var dx: CGFloat
-    func target(_ count: Int, _ step: CGFloat) -> Int { step > 0 ? min(max(from + Int((dx / step).rounded()), 0), count - 1) : from }
+    /// Away from the island: letting go there changes nothing.
+    var away = false
+    func target(_ count: Int, _ step: CGFloat) -> Int { step > 0 && !away ? min(max(from + Int((dx / step).rounded()), 0), count - 1) : from }
 }
 
 extension View {
     /// Lets items in a row be dragged to a new place; the others make room while dragging.
-    func reorderable(_ on: Bool, _ i: Int, _ count: Int, step: CGFloat, _ drag: Binding<RowDrag?>, move: @escaping (Int, Int) -> Void) -> some View {
+    func reorderable(_ on: Bool, _ i: Int, _ count: Int, step: CGFloat, _ drag: Binding<RowDrag?>, reaches: @escaping (CGPoint) -> Bool, move: @escaping (Int, Int) -> Void) -> some View {
         let d = drag.wrappedValue, to = d?.target(count, step) ?? i
         let x: CGFloat = if let d { i == d.from ? d.dx : i > d.from && i <= to ? -step : i < d.from && i >= to ? step : 0 } else { 0 }
         return offset(x: x)
             .zIndex(d?.from == i ? 1 : 0)
-            .animation(d == nil || d?.from == i ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: x)
+            .animation(d == nil || d?.from == i ? nil : Motion.calm(.spring(response: 0.28, dampingFraction: 0.85)), value: x)
             // A higher priority than the button underneath, so letting go of a dragged icon does not click it.
-            .highPriorityGesture(rowDrag(i, count, step: step, drag, move: move), including: on ? .all : .subviews)
+            .highPriorityGesture(rowDrag(i, count, step: step, drag, reaches: reaches, move: move), including: on ? .all : .subviews)
     }
 }
 
-@MainActor func rowDrag(_ i: Int, _ count: Int, step: CGFloat, _ drag: Binding<RowDrag?>, move: @escaping (Int, Int) -> Void) -> some Gesture {
+@MainActor func rowDrag(_ i: Int, _ count: Int, step: CGFloat, _ drag: Binding<RowDrag?>, reaches: @escaping (CGPoint) -> Bool, move: @escaping (Int, Int) -> Void) -> some Gesture {
     DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
-        .onChanged { drag.wrappedValue = RowDrag(from: i, dx: $0.translation.width) }
+        .onChanged { drag.wrappedValue = RowDrag(from: i, dx: $0.translation.width, away: !reaches($0.location)) }
         .onEnded { v in
-            let to = RowDrag(from: i, dx: v.translation.width).target(count, step)
+            let to = RowDrag(from: i, dx: v.translation.width, away: !reaches(v.location)).target(count, step)
             drag.wrappedValue = nil
             if to != i { move(i, to) }
         }
@@ -178,7 +202,8 @@ struct WidgetCard: View {
         VStack(alignment: .leading, spacing: 7) {
             if !prefs.d.hideWidgetHeaders, widget != .mirror, widget != .empty {
                 Button { if let m = widget.module, prefs.isOn(m) { vm.select(m) } } label: {
-                    HStack(spacing: 5) { Image(systemName: widget.icon).font(.system(size: 9.5, weight: .semibold)); Text(widget.title).font(.system(size: 10.5, weight: .semibold)).lineLimit(1); Spacer(minLength: 0) }.foregroundStyle(.white.opacity(0.55)).contentShape(Rectangle())
+                    HStack(spacing: 5) { Image(systemName: widget.icon).font(.system(size: 9.5, weight: .semibold)); Text(widget.title).font(.system(size: 10.5, weight: .semibold)).lineLimit(1); Spacer(minLength: 0) }.foregroundStyle(.soft(0.55)).contentShape(Rectangle())
+                // Not a stop for the arrow keys: the bar below leads to the same modules.
                 }.buttonStyle(.plain)
             }
             content.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -249,7 +274,7 @@ struct EventsWidget: View {
     var body: some View {
         if !c.access {
             VStack(spacing: 7) {
-                Text(tr("Your next events, kept on this Mac.")).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center)
+                Text(tr("Your next events, kept on this Mac.")).font(.system(size: 10.5)).foregroundStyle(.soft(0.55)).multilineTextAlignment(.center)
                 PillButton(title: tr("Allow access")) { c.requestEvents() }
             }
         } else {
@@ -267,16 +292,16 @@ struct TasksWidget: View {
     @State private var text = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            ForEach(s.open.prefix(3)) { TodoRow(item: $0, compact: true) }
+            ForEach(s.open.prefix(3)) { TodoRow(item: $0) }
             Spacer(minLength: 0)
-            TextField("", text: $text, prompt: Text(tr("Add a task")).foregroundStyle(.white.opacity(0.35))).textFieldStyle(.plain).font(.system(size: 11)).foregroundStyle(.white).onSubmit { s.add(text); text = "" }
+            TextField("", text: $text, prompt: Text(tr("Add a task")).foregroundStyle(.soft(0.35))).textFieldStyle(.plain).font(.system(size: 11)).foregroundStyle(.white).onSubmit { s.add(text); text = "" }.keyField()
         }
     }
 }
 
 struct NoteWidget: View {
     @ObservedObject private var s = NotesStore.shared
-    var body: some View { TextEditor(text: s.current).font(.system(size: 11.5)).foregroundStyle(.white).scrollContentBackground(.hidden).padding(.horizontal, -5) }
+    var body: some View { TextEditor(text: s.current).font(.system(size: 11.5)).foregroundStyle(.white).scrollContentBackground(.hidden).padding(.horizontal, -5).keyField() }
 }
 
 struct ShortcutsWidget: View {
@@ -287,7 +312,7 @@ struct ShortcutsWidget: View {
         ScrollView(showsIndicators: false) { VStack(alignment: .leading, spacing: 5) {
             if list.isEmpty { Text(tr("No shortcuts found.")).dim() }
             ForEach(list, id: \.self) { n in
-                Button { s.run(n) } label: { HStack(spacing: 6) { Image(systemName: s.running == n ? "hourglass" : "play.fill").font(.system(size: 8)).foregroundStyle(prefs.accent); Text(n).font(.system(size: 11)).foregroundStyle(.white).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }.buttonStyle(.plain)
+                Button { s.run(n) } label: { HStack(spacing: 6) { Image(systemName: s.running == n ? "hourglass" : "play.fill").font(.system(size: 8)).foregroundStyle(prefs.accent); Text(n).font(.system(size: 11)).foregroundStyle(.white).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }.buttonStyle(.notch)
             }
         } }.onAppear { s.load() }
     }
@@ -319,7 +344,7 @@ struct SystemWidget: View {
 
 struct HealthWidget: View {
     @ObservedObject private var h = HealthService.shared
-    var body: some View { HStack(spacing: 12) { HealthRings(size: 76); VStack(alignment: .leading, spacing: 5) { Label("\(h.today.breaks)", systemImage: "figure.walk").foregroundStyle(Color(hex: "#4CD08A")); Button { h.today.water += 1 } label: { Label("\(h.today.water) +", systemImage: "drop.fill") }.buttonStyle(.plain).foregroundStyle(Color(hex: "#4C9BFF")).help(tr("Add a glass")); Label("\(Int(h.today.mindful))", systemImage: "wind").foregroundStyle(Color(hex: "#C77DFF")) }.font(.system(size: 11, weight: .semibold)) } }
+    var body: some View { HStack(spacing: 12) { HealthRings(size: 76); VStack(alignment: .leading, spacing: 5) { Label("\(h.today.breaks)", systemImage: "figure.walk").foregroundStyle(Color(hex: "#4CD08A")); Button { h.today.water += 1 } label: { Label("\(h.today.water) +", systemImage: "drop.fill") }.buttonStyle(.notch).foregroundStyle(Color(hex: "#4C9BFF")).help(tr("Add a glass")); Label("\(Int(h.today.mindful))", systemImage: "wind").foregroundStyle(Color(hex: "#C77DFF")) }.font(.system(size: 11, weight: .semibold)) } }
 }
 
 struct QuoteWidget: View {
@@ -335,16 +360,17 @@ struct MirrorWidget: View {
     @State private var on = false
     var body: some View {
         ZStack {
-            if on { CameraPreview() } else { VStack(spacing: 6) { Image(systemName: "web.camera").font(.system(size: 22)).foregroundStyle(.white.opacity(0.6)); Text(tr("Mirror")).dim(); Text(tr("Click to use the camera. Nothing is recorded.")).font(.system(size: 10)).foregroundStyle(.white.opacity(0.55)).multilineTextAlignment(.center) }.padding(.horizontal, 10) }
+            if on { CameraPreview() } else { VStack(spacing: 6) { Image(systemName: "web.camera").font(.system(size: 22)).foregroundStyle(.soft(0.6)); Text(tr("Mirror")).dim(); Text(tr("Click to use the camera. Nothing is recorded.")).font(.system(size: 10)).foregroundStyle(.soft(0.55)).multilineTextAlignment(.center) }.padding(.horizontal, 10) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).contentShape(Rectangle())
-        .onTapGesture {
-            if on { on = false; return }
-            switch AVCaptureDevice.authorizationStatus(for: .video) {
-            case .authorized: on = true
-            case .notDetermined: Task { on = await AVCaptureDevice.requestAccess(for: .video) }
-            default: openPrivacyPane("Privacy_Camera")
-            }
+        .onTapGesture(perform: turn).keyTarget(turn)
+    }
+    private func turn() {
+        if on { on = false; return }
+        switch AVCaptureDevice.authorizationStatus(for: .video) {
+        case .authorized: on = true
+        case .notDetermined: Task { on = await AVCaptureDevice.requestAccess(for: .video) }
+        default: openPrivacyPane("Privacy_Camera")
         }
     }
 }

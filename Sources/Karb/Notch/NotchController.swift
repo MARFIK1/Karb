@@ -5,6 +5,9 @@ import SwiftUI
 final class NotchPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+    /// Letters are drawn for the size they end up at. Without this, enlarging the island would blur them.
+    var density: CGFloat = 1
+    override var backingScaleFactor: CGFloat { super.backingScaleFactor * density }
     // AppKit would otherwise push the window below the menu bar.
     override func constrainFrameRect(_ r: NSRect, to screen: NSScreen?) -> NSRect { r }
 }
@@ -30,6 +33,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     init(screen: NSScreen) {
         vm = NotchVM(screen: screen)
         panel = NotchPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView], backing: .buffered, defer: false)
+        panel.density = vm.scale
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -42,22 +46,24 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         panel.level = NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 3)
         panel.ignoresMouseEvents = true
         panel.appearance = NSAppearance(named: .darkAqua)
+        vm.keys.current = { [weak vm] in vm?.module }
         panel.contentView = FlushHostingView(rootView: NotchRootView(vm: vm))
         place()
         applyPrefs()
         panel.orderFrontRegardless()
         vm.$mode.receive(on: RunLoop.main).sink { [weak self] m in
             guard let self else { return }
+            if m != .open { self.vm.keys.off() }
             if m == .closed, self.panel.isKeyWindow { self.panel.makeFirstResponder(nil); self.panel.resignKey(); if !self.hidden { self.panel.orderFrontRegardless() } }
             self.mouseMoved(self.pointer())
         }.store(in: &bag)
     }
 
     func place() {
-        let f = vm.screen.frame, s = NotchVM.panelSize, w = min(s.width, f.width)
+        let f = vm.screen.frame, k = vm.scale, h = NotchVM.panelSize.height * k, w = min(NotchVM.panelSize.width * k, f.width)
         // On screens with a camera housing the housing centre is authoritative, not the screen centre.
-        let mid = vm.screen.auxiliaryTopLeftArea.map { $0.maxX + vm.notch.width / 2 } ?? f.midX
-        panel.setFrame(NSRect(x: mid - w / 2, y: f.maxY - s.height - Prefs.shared.d.verticalNudge, width: w, height: s.height), display: true)
+        let mid = vm.screen.auxiliaryTopLeftArea.map { $0.maxX + vm.housing.width / 2 } ?? f.midX
+        panel.setFrame(NSRect(x: mid - w / 2, y: f.maxY - h - Prefs.shared.d.verticalNudge, width: w, height: h), display: true)
     }
 
     func applyPrefs() {
@@ -69,9 +75,24 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         place()
     }
 
+    /// Two looks in a row without a window let the island grow again, so that switching between windows does not make it jump.
+    private var clearLooks = 0
+    /// `windows` is asked only when the island would reach below the menu bar.
+    func makeRoom(_ windows: () -> [CGRect], animated: Bool = true) {
+        var taken = false
+        if Prefs.shared.d.makeRoom, !hidden, let r = vm.reachBelow {
+            let first = NSScreen.screens.first?.frame.maxY ?? 0
+            taken = Underneath.taken(CGRect(x: panel.frame.midX - r.width / 2, y: first - panel.frame.maxY + vm.housing.height, width: r.width, height: r.height), by: windows())
+        }
+        clearLooks = taken ? 0 : clearLooks + 1
+        let on = taken || (vm.crowded && clearLooks < 2 && Prefs.shared.d.makeRoom)
+        guard on != vm.crowded else { return }
+        withAnimation(animated ? .spring(response: 0.34, dampingFraction: 0.86) : nil) { vm.crowded = on }
+    }
+
     /// Visible shape in screen coordinates, extended upward so the very top pixel row counts.
     private var shape: NSRect {
-        let s = vm.size
+        let s = vm.realSize
         return NSRect(x: panel.frame.midX - s.width / 2, y: panel.frame.maxY - s.height, width: s.width, height: s.height + 6)
     }
     private var editing: Bool { panel.isKeyWindow && panel.firstResponder is NSTextView }
@@ -118,6 +139,36 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         if !vm.pinned { vm.close() } else if vm.arranging { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } }
     }
 
+    /// Arrows move an outline between the buttons of the open notch, Return or the space bar runs the one it is on. True if the key was used.
+    func key(_ e: NSEvent) -> Bool {
+        guard vm.mode == .open, let root = panel.contentView else { return false }
+        let typing = panel.firstResponder as? NSTextView
+        if e.keyCode == 53 {
+            // From a field back to the outline, unless Esc has something to take back there.
+            if typing != nil, vm.keys.on, vm.picking == nil, TaskEdit.latest?.editing == nil { vm.keys.leaveField(in: root) } else { escape() }
+            return true
+        }
+        guard e.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty else { return false }
+        switch e.keyCode {
+        case 123...126:
+            let way: KeyNav.Way = [123: .left, 124: .right, 125: .down, 126: .up][e.keyCode]!
+            // In text the arrows belong to the text. In a single line up and down do nothing there, so they lead out of it.
+            if let typing {
+                guard typing.isFieldEditor, way == .up || way == .down else { return false }
+                vm.keys.leaveField(in: root)
+            }
+            vm.keys.move(way, in: root)
+            return true
+        case 36, 49, 76: return typing == nil && vm.keys.press()
+        default: return false
+        }
+    }
+
+    /// Esc takes one step back: from a question, from editing a task, from a list, then from customizing, and only then closes the notch.
+    func escape() {
+        if vm.asking != nil { vm.ask(nil) } else if let e = TaskEdit.latest, e.editing != nil { e.cancel() } else if vm.picking != nil { vm.stopPicking() } else if vm.arranging { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } } else { vm.pinned = false; vm.close() }
+    }
+
     func fileDrag(_ p: NSPoint) {
         guard !hidden else { return }
         let near = NSRect(x: panel.frame.midX - 260, y: panel.frame.maxY - 90, width: 520, height: 100).contains(p)
@@ -135,7 +186,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         if vm.mode != .snap, zone.contains(p) { withAnimation(.spring(response: 0.36, dampingFraction: 0.78)) { vm.mode = .snap } }
         guard vm.mode == .snap else { return }
         guard shape.insetBy(dx: -40, dy: -40).contains(p) else { vm.close(); return }
-        let local = CGPoint(x: p.x - panel.frame.minX, y: panel.frame.maxY - p.y)
+        let local = CGPoint(x: (p.x - panel.frame.minX) / vm.scale, y: (panel.frame.maxY - p.y) / vm.scale)
         let hit = vm.snapFrames.first { $0.value.contains(local) }?.key
         if hit != vm.snapHover {
             vm.snapHover = hit
@@ -192,20 +243,25 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     /// Full-screen apps, by display, in which a video has played. Pausing it does not bring the island back.
     private var videos: [CGDirectDisplayID: String] = [:]
     private var fullscreenTimer: Timer?
+    private var roomTimer: Timer?
 
     func start() {
         rebuild()
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .debounce(for: .milliseconds(400), scheduler: RunLoop.main).sink { [weak self] _ in self?.rebuild() }.store(in: &bag)
-        Prefs.shared.$d.map { "\($0.screenMode)\($0.virtualNotchWidth)" }.removeDuplicates().dropFirst()
+        Prefs.shared.$d.map { "\($0.screenMode)\($0.virtualNotchWidth)\($0.textSize)" }.removeDuplicates().dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.rebuild() }.store(in: &bag)
         Prefs.shared.$d.map { "\($0.hideFromCapture)\($0.showInFullscreen)\($0.verticalNudge)" }.removeDuplicates().dropFirst()
             .receive(on: RunLoop.main).sink { [weak self] _ in self?.notches.forEach { $0.applyPrefs() } }.store(in: &bag)
 
         let ws = NSWorkspace.shared.notificationCenter
         for n in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
-            ws.publisher(for: n).receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
+            ws.publisher(for: n).receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen(); self?.makeRoom() }.store(in: &bag)
         }
+        Prefs.shared.$d.map(\.makeRoom).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.makeRoom() }.store(in: &bag)
+        // Windows move without telling anyone. One look takes about a millisecond, and there is none while the island is small anyway.
+        roomTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.makeRoom() } }
+        roomTimer?.tolerance = 0.15
         MediaService.shared.$playing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
         Prefs.shared.$d.map(\.hideOverVideo).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
 
@@ -213,11 +269,11 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
 
         let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]
         if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.global(e.type) }) { monitors.append(g) }
-        if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseUp, .keyDown], handler: { [weak self] e in
+        if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseUp, .keyDown], handler: { [weak self] e in
             guard let self else { return e }
             if e.type == .keyDown {
-                if e.keyCode == 53, let n = self.notches.first(where: { $0.panel === e.window }) { if n.vm.picking != nil { n.vm.stopPicking(); return nil }; n.vm.pinned = false; n.vm.close(); return nil }
-            } else { self.moved() }
+                if let n = self.notches.first(where: { $0.panel === e.window }), n.key(e) { return nil }
+            } else if e.type == .leftMouseDown { self.notches.forEach { $0.vm.keys.off() } } else { self.moved() }
             return e
         }) { monitors.append(l) }
         // While a notch is open the pointer may leave without another app receiving a move event.
@@ -231,6 +287,12 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
             }
         }
         pointerTimer?.tolerance = 0.05
+    }
+
+    /// One look at the windows serves all screens.
+    private func makeRoom(animated: Bool = true) {
+        var seen: [CGRect]?
+        for n in notches { n.makeRoom({ if seen == nil { seen = Underneath.windows() }; return seen! }, animated: animated) }
     }
 
     private func moved() { let p = NSEvent.mouseLocation; notches.forEach { $0.mouseMoved(p) } }
@@ -259,6 +321,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
             fileDragging = false
             SnapService.shared.end()
             moved()
+            makeRoom()
         default: break
         }
     }
@@ -275,6 +338,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         }
         notches = chosen.map(NotchController.init)
         checkFullscreen(animated: false)
+        makeRoom(animated: false)
     }
 
     // MARK: Hiding
@@ -321,10 +385,22 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         if focus { n.panel.makeKey() }
     }
 
+    /// Opens the dashboard ready to be changed.
+    func customize() {
+        reveal()
+        guard let n = active else { return }
+        n.vm.open(.dashboard)
+        n.vm.arranging = true
+    }
+
     func toggle() {
         reveal()
         guard let n = active else { return }
-        if n.vm.mode == .open { n.vm.pinned = false; n.vm.close() } else { n.vm.open(); n.vm.pinned = true }
+        if n.vm.mode == .open { n.vm.pinned = false; n.vm.close() } else {
+            n.vm.open(); n.vm.pinned = true
+            // Opened with a shortcut or from the menu bar, it can be used with the keyboard right away.
+            n.panel.makeKey()
+        }
     }
 
     func snooze() {

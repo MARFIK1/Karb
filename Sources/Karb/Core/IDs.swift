@@ -8,8 +8,8 @@ func tr(_ key: String, _ args: CVarArg...) -> String { String(format: NSLocalize
 let appLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
 
 enum ModuleID: String, Codable, CaseIterable, Identifiable {
-    case dashboard, media, calendar, todo, notes, pomodoro, dayProgress, screenTime, health
-    case weather, notifications, aiCoding, codeHosting, translation, shelf, bluetooth, system
+    case dashboard, media, bluetooth, calendar, todo, notes, pomodoro, dayProgress, screenTime, health
+    case weather, notifications, aiCoding, codeHosting, translation, shelf, system
 
     var id: String { rawValue }
 
@@ -117,6 +117,9 @@ enum WidgetID: String, Codable, CaseIterable, Identifiable {
         case .empty: "square.dashed"
         }
     }
+
+    /// Its contents can be changed while customizing.
+    var editsInside: Bool { self == .launcher || self == .toggles }
 
     /// Module opened when the widget header is clicked.
     var module: ModuleID? {

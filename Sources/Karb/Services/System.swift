@@ -1,7 +1,5 @@
 import AppKit
 import CoreAudio
-import CoreBluetooth
-import IOBluetooth
 import IOKit.ps
 import IOKit.pwr_mgt
 import SwiftUI
@@ -244,138 +242,61 @@ struct Battery {
     }
 }
 
-// MARK: Bluetooth
-
-struct BTDevice: Identifiable, Equatable {
-    var id: String
-    var name: String
-    var kind: String
-    var levels: [(String, Int)]
-    static func == (a: BTDevice, b: BTDevice) -> Bool { a.id == b.id && a.name == b.name && a.levels.map(\.1) == b.levels.map(\.1) }
-
-    var icon: String {
-        let n = (name + kind).lowercased()
-        if n.contains("airpods max") { return "airpodsmax" }
-        if n.contains("airpods pro") { return "airpodspro" }
-        if n.contains("airpods") { return "airpods" }
-        if n.contains("mouse") { return "magicmouse.fill" }
-        if n.contains("keyboard") { return "keyboard.fill" }
-        if n.contains("trackpad") { return "rectangle.fill" }
-        if n.contains("gamepad") || n.contains("controller") { return "gamecontroller.fill" }
-        if n.contains("phone") && !n.contains("head") { return "iphone" }
-        if n.contains("speaker") { return "hifispeaker.fill" }
-        if n.contains("watch") { return "applewatch" }
-        return "headphones"
-    }
-}
-
-@MainActor final class BluetoothService: NSObject, ObservableObject {
-    static let shared = BluetoothService()
-    @Published var devices: [BTDevice] = []
-    @Published var allowed = false
-    private var token: IOBluetoothUserNotification?
-    private var timer: Timer?
-    private var startedAt = Date.distantPast
-    private var warned: Set<String> = []
-
-    func start() {
-        guard !Demo.active, CBCentralManager.authorization == .allowedAlways else { return }
-        enable()
-    }
-
-    /// Shows the Bluetooth prompt the first time.
-    func enable() {
-        if CBCentralManager.authorization == .denied { openPrivacyPane("Privacy_Bluetooth"); return }
-        guard token == nil else { return }
-        startedAt = .now
-        token = IOBluetoothDevice.register(forConnectNotifications: self, selector: #selector(connected(_:device:)))
-        timer = Timer.scheduledTimer(withTimeInterval: 90, repeats: true) { [weak self] _ in Task { @MainActor in await self?.refresh() } }
-        allowed = true
-        Task { await refresh() }
-    }
-
-    @objc private func connected(_ n: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        device.register(forDisconnectNotification: self, selector: #selector(disconnected(_:device:)))
-        let name = device.name ?? tr("Device")
-        // Registration replays devices that are already connected.
-        let fresh = Date.now.timeIntervalSince(startedAt) > 3
-        Task {
-            try? await Task.sleep(for: .seconds(1.5))
-            await refresh()
-            guard fresh, Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) else { return }
-            let d = devices.first { $0.name == name }
-            let level = d?.levels.map(\.1).min()
-            LiveCenter.shared.post(icon: d?.icon ?? "headphones", text: level.map { "\($0)%" } ?? tr("On"), below: name, seconds: 3.5)
-        }
-    }
-
-    @objc private func disconnected(_ n: IOBluetoothUserNotification, device: IOBluetoothDevice) {
-        n.unregister()
-        let name = device.name ?? tr("Device")
-        let icon = devices.first { $0.name == name }?.icon ?? "headphones"
-        if Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) { LiveCenter.shared.post(icon: icon, text: tr("Off"), below: name, seconds: 2.5) }
-        Task { await refresh() }
-    }
-
-    func refresh() async {
-        let r = await Shell.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"])
-        guard r.ok else { return }
-        devices = Self.parse(Data(r.out.utf8))
-        for d in devices {
-            guard let low = d.levels.map(\.1).min() else { continue }
-            if low <= 15, !warned.contains(d.id) {
-                warned.insert(d.id)
-                if Prefs.shared.d.liveBluetooth { LiveCenter.shared.post(icon: d.icon, text: "\(low)%", below: tr("%@: low battery", d.name), seconds: 5) }
-            } else if low > 25 { warned.remove(d.id) }
-        }
-    }
-
-    nonisolated static func parse(_ data: Data) -> [BTDevice] {
-        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let root = (j["SPBluetoothDataType"] as? [[String: Any]])?.first,
-              let list = root["device_connected"] as? [[String: Any]] else { return [] }
-        return list.compactMap { entry in
-            guard let (name, v) = entry.first, let p = v as? [String: Any] else { return nil }
-            func lvl(_ k: String) -> Int? { (p[k] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) } }
-            let levels = [("", "device_batteryLevelMain"), ("L", "device_batteryLevelLeft"), ("R", "device_batteryLevelRight"), (tr("Case"), "device_batteryLevelCase")]
-                .compactMap { l, k in lvl(k).map { (l, $0) } }
-            return BTDevice(id: p["device_address"] as? String ?? name, name: name, kind: p["device_minorType"] as? String ?? "", levels: levels)
-        }
-    }
-
-    func loadDemo() {
-        allowed = true
-        devices = [BTDevice(id: "1", name: "AirPods Pro", kind: "Headphones", levels: [("L", 86), ("R", 84), (tr("Case"), 60)]),
-                   BTDevice(id: "2", name: "Magic Keyboard", kind: "Keyboard", levels: [("", 72)]),
-                   BTDevice(id: "3", name: "MX Mouse", kind: "Mouse", levels: [("", 18)])]
-    }
-}
-
 // MARK: Quick toggles
 
 @MainActor final class QuickToggles: ObservableObject {
     static let shared = QuickToggles()
-    @Published var awake = false
+    @Published private(set) var awake = false
+    /// When staying awake ends; nil means that it lasts until it is turned off.
+    @Published private(set) var awakeUntil: Date?
     @Published var muted = AudioDevices.isMuted(input: false)
     @Published var dark = false
-    @Published var sleepAt: Date?
+    @Published private(set) var sleepAt: Date?
     private var assertion: IOPMAssertionID = 0
-    private var sleepTimer: Timer?
+    private var awakeTimer: Timer?, sleepTimer: Timer?
+    /// Replaced in tests.
+    var sleepNow: () -> Void = { Task { await Shell.run("/usr/bin/pmset", ["sleepnow"]) } }
 
-    func toggleAwake() {
-        if awake { IOPMAssertionRelease(assertion); awake = false } else {
-            awake = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Karb: keep awake" as CFString, &assertion) == kIOReturnSuccess
-        }
+    init() {
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.woke() } }
+    }
+
+    /// Nil seconds means without a limit. The Mac is only allowed to sleep again afterwards, not put to sleep.
+    func stayAwake(_ seconds: Double? = nil) {
+        if !awake { awake = IOPMAssertionCreateWithName(kIOPMAssertionTypePreventUserIdleDisplaySleep as CFString, IOPMAssertionLevel(kIOPMAssertionLevelOn), "Karb: keep awake" as CFString, &assertion) == kIOReturnSuccess }
+        guard awake else { return }
+        awakeTimer?.invalidate()
+        awakeUntil = seconds.map { .now.addingTimeInterval($0) }
+        if let u = awakeUntil { awakeTimer = timer(u) { $0.stopAwake() } }
+    }
+    func stopAwake() {
+        awakeTimer?.invalidate(); awakeUntil = nil
+        if awake { IOPMAssertionRelease(assertion); awake = false }
+    }
+
+    private func timer(_ at: Date, _ run: @escaping @MainActor (QuickToggles) -> Void) -> Timer {
+        Timer.scheduledTimer(withTimeInterval: max(at.timeIntervalSinceNow, 0), repeats: false) { [weak self] _ in Task { @MainActor in if let self { run(self) } } }
+    }
+
+    /// Timers stand still while the Mac sleeps. Without this, a sleep timer from the evening would put the Mac to sleep
+    /// again in the middle of the next morning.
+    func woke(_ now: Date = .now) {
+        if let u = awakeUntil { if u <= now { stopAwake() } else { awakeTimer?.invalidate(); awakeTimer = timer(u) { $0.stopAwake() } } }
+        if let s = sleepAt { if s <= now { sleep(nil) } else { sleep(s.timeIntervalSince(now)) } }
+    }
+
+    /// What is left, short enough for a small button: "54 min", "2 h" or "1:54 h".
+    static func left(until: Date, _ now: Date = .now) -> String {
+        let m = max(Int((until.timeIntervalSince(now) / 60).rounded(.up)), 1)
+        return m < 60 ? "\(m) min" : m % 60 == 0 ? "\(m / 60) h" : String(format: "%d:%02d h", m / 60, m % 60)
     }
     func toggleMute() { AudioDevices.setMuted(!AudioDevices.isMuted(input: false), input: false); muted = AudioDevices.isMuted(input: false) }
     func toggleDark() { Task { await Shell.appleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode") } }
-    func setSleep(minutes: Int?) {
+    /// Puts the Mac to sleep after this time; nil takes it back.
+    func sleep(_ seconds: Double?) {
         sleepTimer?.invalidate()
-        guard let minutes else { sleepAt = nil; return }
-        sleepAt = .now.addingTimeInterval(Double(minutes) * 60)
-        sleepTimer = Timer.scheduledTimer(withTimeInterval: Double(minutes) * 60, repeats: false) { [weak self] _ in
-            Task { @MainActor in self?.sleepAt = nil; await Shell.run("/usr/bin/pmset", ["sleepnow"]) }
-        }
+        sleepAt = seconds.map { .now.addingTimeInterval($0) }
+        if let s = sleepAt { sleepTimer = timer(s) { $0.sleepAt = nil; $0.sleepNow() } }
     }
     func refresh() { muted = AudioDevices.isMuted(input: false); dark = !Demo.active && UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
 }

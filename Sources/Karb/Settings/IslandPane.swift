@@ -19,34 +19,44 @@ struct IslandPane: View {
         over = []
     }
 
+    private static let forMusic: [(String, IslandLayout)] = [(tr("Large"), .large), (tr("With progress"), .slim), (tr("Small"), .small)]
+    private static let otherwise: [(String, IslandLayout)] = [(tr("Nothing"), IslandLayout()), (tr("Clock and battery"), IslandLayout(left: [.clock], right: [.battery])), (tr("Date and weather"), IslandLayout(left: [.date], right: [.weather]))]
+
+    private func ready(_ title: String, _ forMusic: Bool) -> some View {
+        let all = forMusic ? Self.forMusic : Self.otherwise
+        return Picker(title, selection: Binding(get: { all.firstIndex { $0.1 == (forMusic ? prefs.d.musicIsland : prefs.d.idleIsland) } ?? -1 }, set: { i in
+            music = forMusic
+            if i < 0 { withAnimation { _ = SettingsState.shared.open.insert("closed.layout") } } else { update { $0 = all[i].1 } }
+        })) {
+            ForEach(all.indices, id: \.self) { Text(all[$0].0).tag($0) }
+            Divider()
+            Text(tr("My own layout")).tag(-1)
+        }
+    }
+
     var body: some View {
-        Section {
-            Picker(tr("Edit"), selection: $music) { Text(tr("While music plays")).tag(true); Text(tr("The rest of the time")).tag(false) }.pickerStyle(.segmented).labelsHidden()
+        Section(tr("What it shows")) {
             preview
-            VStack(spacing: 8) {
-                HStack(alignment: .top, spacing: 8) {
-                    zone(.left, tr("Left"))
-                    VStack(spacing: 3) { Image(systemName: "web.camera").font(.system(size: 13)); Text(tr("Camera")).font(.system(size: 10)) }
-                        .foregroundStyle(.white.opacity(0.6)).frame(width: 74, height: 62).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
-                    zone(.right, tr("Right"))
-                }
-                zone(.below, tr("Under the camera"))
-                zone(nil, tr("Not used"))
+            ready(tr("While music plays"), true)
+            ready(tr("The rest of the time"), false)
+            Picker(tr("When a window is under the island"), selection: $prefs.d.makeRoom) {
+                Text(tr("Make it small")).tag(true)
+                Text(tr("Leave it as it is")).tag(false)
             }
-            if let full { Text(tr("There is room for %d items here.", IslandLayout.limit(full))).font(.caption).foregroundStyle(.orange) }
-        } footer: { Text(tr("Drag items between the boxes. You can also right-click an item to move it.")) }
-        Section(tr("Ready-made")) {
-            HStack {
-                if music {
-                    Button(tr("Large")) { update { $0 = .large } }
-                    Button(tr("With progress")) { update { $0 = .slim } }
-                    Button(tr("Small")) { update { $0 = .small } }
-                } else {
-                    Button(tr("Clock and battery")) { update { $0 = IslandLayout(left: [.clock], right: [.battery]) } }
-                    Button(tr("Date and weather")) { update { $0 = IslandLayout(left: [.date], right: [.weather]) } }
+            Fold(id: "closed.layout", title: tr("Arrange it yourself")) {
+                Picker(tr("Edit"), selection: $music) { Text(tr("While music plays")).tag(true); Text(tr("The rest of the time")).tag(false) }.pickerStyle(.segmented).labelsHidden()
+                VStack(spacing: 8) {
+                    HStack(alignment: .top, spacing: 8) {
+                        zone(.left, tr("Left"))
+                        VStack(spacing: 3) { Image(systemName: "web.camera").font(.system(size: 13)); Text(tr("Camera")).font(.system(size: 10)) }
+                            .foregroundStyle(.white.opacity(0.6)).frame(width: 74, height: 62).background(.black, in: UnevenRoundedRectangle(bottomLeadingRadius: 12, bottomTrailingRadius: 12))
+                        zone(.right, tr("Right"))
+                    }
+                    zone(.below, tr("Under the camera"))
+                    zone(nil, tr("Not used"))
                 }
-                Spacer()
-                Button(tr("Clear")) { update { $0 = IslandLayout() } }
+                if let full { Text(tr("There is room for %d items here.", IslandLayout.limit(full))).font(.caption).foregroundStyle(.orange) }
+                Caption(tr("Drag items between the boxes. You can also right-click an item to move it."))
             }
         }
     }
@@ -58,6 +68,7 @@ struct IslandPane: View {
             shape.fill(.black).frame(width: s.width, height: s.height)
             IslandView(layout: layout, notch: notch, screen: screen).clipShape(shape).environment(\.colorScheme, .dark).allowsHitTesting(false)
         }
+        .scaleEffect(prefs.d.textSize.scale, anchor: .top)
         .frame(maxWidth: .infinity, alignment: .top).frame(height: 120, alignment: .top)
         .background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)).clipShape(RoundedRectangle(cornerRadius: 10))
         .accessibilityLabel(tr("Preview"))
@@ -77,7 +88,7 @@ struct IslandPane: View {
         .padding(8).frame(maxWidth: .infinity, alignment: .topLeading)
         .background(.quaternary.opacity(z == nil ? 0.35 : 0.7), in: RoundedRectangle(cornerRadius: 9))
         .overlay {
-            if lit { RoundedRectangle(cornerRadius: 9).fill(prefs.accent.opacity(0.16)).strokeBorder(prefs.accent, lineWidth: 2).allowsHitTesting(false) }
+            if lit { RoundedRectangle(cornerRadius: 9).fill(prefs.chosenAccent.opacity(0.16)).strokeBorder(prefs.chosenAccent, lineWidth: 2).allowsHitTesting(false) }
             else if z != nil { RoundedRectangle(cornerRadius: 9).strokeBorder(style: StrokeStyle(lineWidth: 1, dash: [4, 3])).foregroundStyle(.tertiary) }
         }
         .animation(.easeOut(duration: 0.12), value: lit)
@@ -90,7 +101,7 @@ struct IslandPane: View {
 
     private func chip(_ i: IslandItem, _ z: IslandZone?) -> some View {
         Label(i.name, systemImage: i.icon).font(.system(size: 11)).lineLimit(1).padding(.horizontal, 8).padding(.vertical, 4)
-            .background(prefs.accent.opacity(z == nil ? 0.15 : 0.35), in: Capsule())
+            .background(prefs.chosenAccent.opacity(z == nil ? 0.15 : 0.35), in: Capsule())
             .contentShape(Capsule())
             .draggable(i.rawValue)
             .dropDestination(for: String.self) { s, _ in

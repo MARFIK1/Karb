@@ -45,15 +45,6 @@ private func tempDir() throws -> URL {
     #expect(l.map(\.time) == [1, 12.5, 62])
 }
 
-@Test func bluetoothReportIsParsed() {
-    let j = #"{"SPBluetoothDataType":[{"device_connected":[{"AirPods":{"device_address":"AA","device_minorType":"Headphones","device_batteryLevelLeft":"86%","device_batteryLevelRight":"84 %"}},{"Mouse":{"device_minorType":"Mouse"}}],"device_not_connected":[{"Old":{}}]}]}"#
-    let d = BluetoothService.parse(Data(j.utf8))
-    #expect(d.map(\.name) == ["AirPods", "Mouse"])
-    #expect(d[0].levels.map(\.1) == [86, 84])
-    #expect(d[1].levels.isEmpty)
-    #expect(BluetoothService.parse(Data("oops".utf8)).isEmpty)
-}
-
 @Test func weatherSkipsPastHours() {
     let now = Date(timeIntervalSince1970: 7200)
     let j = #"{"current":{"temperature_2m":3.4,"apparent_temperature":1,"weather_code":61,"is_day":1,"relative_humidity_2m":80,"wind_speed_10m":10,"surface_pressure":1000,"uv_index":0},"hourly":{"time":[3600,7200,10800,14400],"temperature_2m":[1,2,3,4],"weather_code":[0,0,0,0],"precipitation_probability":[0,0,null,0],"is_day":[1,1,1,0]},"daily":{"time":[0],"weather_code":[3],"temperature_2m_max":[5],"temperature_2m_min":[-2],"sunrise":[100],"sunset":[200]}}"#
@@ -122,7 +113,6 @@ extension NotchBehaviour {
     }
 }
 
-@Test func programmingSettingsSitTogetherAboveAbout() {
-    #expect(SettingsPane.allCases.suffix(3) == [.ai, .code, .about])
-    #expect(SettingsPane.allCases.filter(\.forDevelopers) == [.ai, .code])
+@Test func programmingSettingsSitTogether() {
+    #expect(SettingsTool.allCases.filter(\.forDevelopers) == [.ai, .code])
 }

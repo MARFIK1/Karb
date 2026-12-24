@@ -32,26 +32,29 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 - **First start:** pick a set (Music, Work and study or Minimal) and Karb shows only its modules. The rest wait under "…" in the
   open notch. Settings → General → Starter sets opens this choice again.
-- **Island:** Settings → Island. Drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
+- **Island:** Settings → Closed island. Pick a ready-made layout, or drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
   to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
 - **Open notch:** click the sliders icon. Drag widgets and module icons into a new order, change, add or remove them.
 
 <img src="docs/island.png" width="480" alt="Island editor">
 
 - **Only music:** Karb shows Spotify, Apple Music and YouTube Music, and nothing else that plays. YouTube Music is off until
-  you turn it on in Settings → Live strip, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
+  you turn it on in Settings → Music, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
   other browsers based on Chromium, not in Firefox.
-- **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
+- **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen, and shrinks into the menu bar while a window, such as a browser with its tabs, is under it.
+- **Text size:** Settings → Appearance makes everything on the island larger, with lighter greys.
+- **Keyboard:** set a shortcut for opening the notch in Settings → Keyboard shortcuts. In the open notch, arrows move an outline, Return runs what it is on and Esc closes.
+- **Less motion:** with Reduce motion on in System Settings → Accessibility → Motion, the notch fades in and out instead of growing.
 - **Undo:** the last 20 changes to the layout can be taken back, in the open notch or with ⌘Z in Settings.
 - **Colors:** Settings → Appearance has ready-made colors and a frame around the notch: none, the same color, one that follows the
   cover of the song, or your own.
-- **Profiles, shortcuts, drop actions** and more are in Settings.
+- **Profiles, shortcuts, drop actions** and more are in Settings. Each section has a button that restores its defaults, and that can be undone too.
 
 ## What it does
 
 | Area | Features |
 | --- | --- |
-| Dashboard | One to five widgets per profile, profiles that switch by time of day, your apps, quick actions (screenshot, Downloads, dark mode, stay awake, mute, sleep timer), Shortcuts, mirror |
+| Dashboard | One to five widgets per profile, profiles that switch by time of day, your apps, quick actions you choose (headphones, AirDrop, screenshot, Downloads, dark mode, stay awake, mute, sleep timer, Bluetooth), Shortcuts, mirror |
 | Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
@@ -59,7 +62,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 | Programming tools (off at first) | Claude Code sessions with allow and deny buttons, GitHub and GitLab reviews |
 | Files | Shelf, and drop actions: AirDrop, zip, unzip, convert, copy, move, iCloud Drive, open, trash |
 | Windows | Drag a window to the top and drop it on one of 15 layouts |
-| System | CPU, memory, storage, network, battery, Bluetooth battery levels, volume and brightness notices |
+| System | CPU, memory, storage, network, battery, Bluetooth devices with their battery levels, volume and brightness notices |
 
 Every module can be hidden or dragged to another place, and most open in their own window. English and Polish.
 
@@ -81,15 +84,15 @@ Everything is optional and asked for only when you turn a feature on.
 | Accessibility | Window snap, notifications |
 | Automation | Spotify, Apple Music, YouTube Music tabs in your browser, dark mode toggle |
 | Calendar, Reminders | Events, task sync |
-| Bluetooth | Connected devices and batteries |
+| Bluetooth | Connect and disconnect your devices, battery levels |
 | Camera, Location | Mirror, local weather |
 
 Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. Karb contacts the network only for
 the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
-and the translation server you choose.
+the translation server you choose, and GitHub once a day when **Tell me about new versions** is on (off by default; it only asks for the number of the newest version).
 
 Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.
-Answering Claude Code from the notch is off until you turn it on in Settings → Claude Code. That adds a `PermissionRequest`
+Answering Claude Code from the notch is off until you turn it on in Settings → Tools → Claude Code. That adds a `PermissionRequest`
 hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`). The hook talks to Karb over a socket only
 your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual. When you answer in Claude
 Code instead, Karb sees that in the session's transcript and takes the question down.

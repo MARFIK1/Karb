@@ -78,6 +78,13 @@ struct IslandLayout: Codable, Equatable {
     var all: [IslandItem] { left + right + below }
     var isEmpty: Bool { all.isEmpty }
 
+    /// The same without anything under the camera. The rest fits in the menu bar.
+    var inMenuBar: IslandLayout {
+        guard !below.isEmpty else { return self }
+        // Nothing beside the camera would leave nothing at all.
+        return left.isEmpty && right.isEmpty && below.contains(where: \.isMusic) ? .small : IslandLayout(left: left, right: right)
+    }
+
     subscript(_ z: IslandZone) -> [IslandItem] {
         get { switch z { case .left: left; case .right: right; case .below: below } }
         set { switch z { case .left: left = newValue; case .right: right = newValue; case .below: below = newValue } }
@@ -196,7 +203,7 @@ struct IslandView: View {
         case .text(let l):
             l.reduce(Text("")) { t, i in
                 let s = i == .title ? m.track?.title ?? tr("Title") : m.track?.artist ?? tr("Artist")
-                return t + (i == l.first ? Text("") : Text("  ")) + (i == .title ? Text(s).foregroundColor(.white).fontWeight(.semibold) : Text(s).foregroundColor(.white.opacity(0.6)))
+                return t + (i == l.first ? Text("") : Text("  ")) + (i == .title ? Text(s).foregroundColor(.white).fontWeight(.semibold) : Text(s).foregroundColor(.soft(0.6)))
             }.font(.system(size: 11.5)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: layout.bigCover == nil ? .center : .leading)
         case .progress:
             TimelineView(.periodic(from: .now, by: 1)) { t in
@@ -205,7 +212,7 @@ struct IslandView: View {
                     if layout.extra > 14 { Text(mmss(p)) }
                     Bar(value: d > 0 ? p / d : 0, color: m.tint, height: layout.extra > 14 ? 4 : 3)
                     if layout.extra > 14 { Text(d > 0 ? mmss(d) : "–:––") }
-                }.font(.system(size: 10, weight: .medium)).monospacedDigit().foregroundStyle(.white.opacity(0.65))
+                }.font(.system(size: 10, weight: .medium)).monospacedDigit().foregroundStyle(.soft(0.65))
             }
         case .inline(let l):
             HStack(spacing: 14) { ForEach(l) { IslandItemView(item: $0) } }.frame(maxWidth: .infinity)
@@ -237,7 +244,7 @@ struct IslandItemView: View {
     private func label(_ s: String) -> some View { Text(s).font(.system(size: 11.5, weight: .medium, design: .rounded)).monospacedDigit().foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75) }
     private func button(_ icon: String, _ f: @escaping () -> Void) -> some View {
         Button(action: f) { Image(systemName: icon).font(.system(size: 11)).foregroundStyle(.white).frame(width: 18, height: 20).contentShape(Rectangle()) }
-            .buttonStyle(.plain).disabled(!m.canControl).accessibilityLabel(item.name)
+            .buttonStyle(.notch).disabled(!m.canControl).accessibilityLabel(item.name)
     }
 }
 

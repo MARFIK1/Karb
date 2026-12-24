@@ -59,7 +59,7 @@ import SwiftUI
     private func startServices() {
         CalendarService.shared.start(); TodoStore.shared.start(); NotesStore.shared.start(); ShelfStore.shared.start()
         MediaService.shared.start(); ScreenTimeService.shared.start(); HealthService.shared.start(); HUDService.shared.start()
-        WeatherService.shared.start(); BluetoothService.shared.start(); CodeHosting.shared.start(); NotificationsService.shared.start(); LiveCenter.shared.start()
+        UpdateService.shared.start(); WeatherService.shared.start(); BluetoothService.shared.start(); CodeHosting.shared.start(); NotificationsService.shared.start(); LiveCenter.shared.start()
 
         MediaService.shared.onTrackChange = {
             guard Prefs.shared.d.hudTrackChange, !Prefs.shared.d.musicIsland.all.contains(.title), Prefs.shared.d.liveMedia, let t = MediaService.shared.track else { return }
@@ -173,7 +173,7 @@ import SwiftUI
     }
 }
 
-/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|welcome|settings] [--screen 1470x179x32]`.
+/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|welcome|settings] [--screen 1470x179x32] [--text large|extraLarge]`.
 /// The groups are independent, so they can run as parallel processes.
 @MainActor enum Snapshot {
     private static let ask = #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","session_id":"a","cwd":"/demo/karb","tool_input":{"command":"git push origin shelf-animations","description":"Push the branch","timeout":60000}}"#
@@ -185,7 +185,9 @@ import SwiftUI
         // `--screen 1470x179x32` draws for another Mac: screen width, camera housing width and height.
         let fake = args.firstIndex(of: "--screen").map { i in args.dropFirst(i + 1).first?.split(separator: "x").compactMap { Double($0) } ?? [] } ?? []
         let vm = fake.count == 3 ? NotchVM(screen: screen, width: CGFloat(fake[0]), notch: CGSize(width: fake[1], height: fake[2])) : NotchVM(screen: screen)
-        func shot(_ name: String, height: CGFloat) async { await save(NotchRootView(vm: vm).frame(width: 900, height: height).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 900, height: height), dir.appendingPathComponent(name + ".png")) }
+        if let t = args.firstIndex(of: "--text").flatMap({ args.indices.contains($0 + 1) ? TextSize(rawValue: args[$0 + 1]) : nil }) { Prefs.shared.d.textSize = t }
+        let k = Prefs.shared.d.textSize.scale
+        func shot(_ name: String, height: CGFloat, then: @escaping () -> Void = {}) async { await save(NotchRootView(vm: vm).frame(width: 900 * k, height: height * k).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 900 * k, height: height * k), dir.appendingPathComponent(name + ".png"), then) }
         let lc = LiveCenter.shared
         if want("live") {
         for (n, i) in [("live-idle", nil), ("live-media", LiveItem(id: "media", kind: .media)), ("live-pomodoro", LiveItem(id: "p", kind: .pomodoro)),
@@ -194,6 +196,7 @@ import SwiftUI
             lc.demo(i); await shot(n, height: 100)
         }
         lc.demo(nil)
+        lc.demo(LiveItem(id: "media", kind: .media)); vm.crowded = true; await shot("island-crowded", height: 100); vm.crowded = false; lc.demo(nil)
         for (n, l) in [("slim", IslandLayout.slim), ("small", .small), ("mixed", IslandLayout(left: [.previous, .playPause, .next], right: [.cover, .bars], below: [.title, .progress, .clock, .battery, .weather]))] {
             Prefs.shared.d.musicIsland = l; lc.demo(LiveItem(id: "media", kind: .media)); await shot("island-\(n)", height: 110)
         }
@@ -219,6 +222,13 @@ import SwiftUI
         for m in ModuleID.allCases { Prefs.shared.d.developerMode = m.forDevelopers; vm.module = m; await shot("module-\(m.rawValue)", height: vm.size.height + 30) }
         Prefs.shared.d.developerMode = true; PermissionCenter.shared.loadDemo(Self.ask); vm.module = .aiCoding; await shot("module-permission", height: vm.size.height + 30); PermissionCenter.shared.clearDemo()
         Prefs.shared.d.developerMode = false; vm.module = .dashboard
+        vm.module = .todo; TodoStore.shared.items[1].title = "Call the landlord about the broken heating in the bedroom and ask when somebody can come to repair it, preferably before the weekend, because the radiator is cold"
+        await shot("tasks-long", height: vm.size.height + 30, then: { TaskEdit.latest?.whole = TodoStore.shared.items[1].id; TaskEdit.latest?.dating = TodoStore.shared.items[0].id })
+        await shot("tasks-edit", height: vm.size.height + 30, then: { TaskEdit.latest?.edit(TodoStore.shared.items[0]); if let t = TodoStore.shared.active.last { TaskEdit.latest?.delete(t) } })
+        vm.module = .dashboard; Prefs.shared.d.profiles[0].slots = [.media, .launcher, .toggles]
+        QuickToggles.shared.stayAwake(); vm.ask(.awake); await shot("awake-ask", height: vm.size.height + 30)
+        QuickToggles.shared.stayAwake(6840); vm.ask(.sleep); await shot("sleep-ask", height: vm.size.height + 30); QuickToggles.shared.stopAwake(); vm.ask(nil)
+        Prefs.shared.d.profiles[0].slots = PrefsData().profiles[0].slots
         // Lower modules inside the height that a taller one left behind.
         vm.module = .screenTime; vm.keepSize()
         for m in ModuleID.allCases where m.contentHeight < vm.contentHeight { vm.module = m; await shot("tall-\(m.rawValue)", height: vm.size.height + 30) }
@@ -229,7 +239,13 @@ import SwiftUI
         Prefs.shared.d.profiles[0].slots = StarterSet.work.widgets; await shot("everyday", height: vm.size.height + 30)
         vm.arranging = true; Launcher.remove("/System/Applications/Photos.app"); LayoutHistory.shared.clear(); await shot("everyday-arranging", height: vm.size.height + 30)
         vm.picking = .widget(WidgetPick(slot: 1, adding: true)); await shot("widgets-add", height: vm.size.height + 30); vm.picking = .widget(WidgetPick(slot: 2, adding: false)); await shot("widgets-change", height: vm.size.height + 30)
-        vm.picking = .app; await shot("apps-add", height: vm.size.height + 30); vm.search.text = "te"; await shot("apps-search", height: vm.size.height + 30); vm.arranging = false; Prefs.shared.d.launcherItems = []
+        vm.picking = .app; await shot("apps-add", height: vm.size.height + 30); vm.search.text = "te"; await shot("apps-search", height: vm.size.height + 30); Prefs.shared.d.launcherItems = []
+        QuickAction.remove(.airdrop); QuickAction.remove(.mute); LayoutHistory.shared.clear(); vm.picking = nil; await shot("actions-arranging", height: vm.size.height + 30)
+        vm.picking = .action; await shot("actions-add", height: vm.size.height + 30); QuickAction.add(.bluetooth); LayoutHistory.shared.clear(); vm.arranging = false
+        // Buttons and the frame in the colour of the cover, which only follow a song that plays.
+        let m = MediaService.shared; Prefs.shared.d.coverButtons = true; m.playing = true; m.tint = Color(hex: "#4C8FD6"); AmbientColorService.shared.apply(.cover)
+        await shot("cover-buttons", height: vm.size.height + 30)
+        Prefs.shared.d.coverButtons = false; m.playing = false; m.tint = Color(hex: "#7C6CF2"); AmbientColorService.shared.apply(.cover); Prefs.shared.d.quickActions = QuickAction.usual
         Prefs.shared.d.profiles[0].slots = [.weather, .tasks, .pomodoro, .system]; await shot("dashboard-2", height: 260)
         Prefs.shared.d.profiles[0].slots = [.health, .dayProgress, .screenTime, .quote]; await shot("dashboard-3", height: 260)
         }
@@ -251,17 +267,45 @@ import SwiftUI
                 Prefs.shared.d.frameMode = m; Prefs.shared.d.accentHex = "#4C9BFF"; Prefs.shared.d.frameColor = "#C77DFF"
                 await save(PaneView(pane: .appearance).frame(width: 580, height: 700).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 700), dir.appendingPathComponent("frame-\(m.rawValue).png"))
             }
+            Prefs.shared.d.frameMode = .cover; Prefs.shared.d.coverButtons = true
+            await save(PaneView(pane: .appearance).frame(width: 580, height: 700).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 700), dir.appendingPathComponent("frame-cover-buttons.png"))
             Prefs.shared.d = before
         }
-        if want("settings") { for p in SettingsPane.allCases { await save(PaneView(pane: p).frame(width: 580, height: 620).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 620), dir.appendingPathComponent("settings-\(p.rawValue).png")) } }
+        if want("settings") {
+            let state = SettingsState.shared, folds = ["general.screens", "appearance.size", "music.covers", "closed.layout", "closed.details", "open.icons", "open.delays", "open.profiles", "open.widgets", "files.layouts", "files.actions", "files.folders"]
+                + Prefs.shared.d.profiles.prefix(1).map { "profile." + $0.id.uuidString } + SettingsTool.allCases.map(\.fold)
+            Prefs.shared.d.developerMode = true
+            // As it opens, and with everything unfolded.
+            for p in SettingsPane.allCases {
+                for (open, h) in [(false, 620.0), (true, 1500.0)] {
+                    state.open = open ? Set(folds) : []
+                    await save(PaneView(pane: p).frame(width: 580, height: h).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: h), dir.appendingPathComponent("settings-\(p.rawValue)\(open ? "-open" : "").png"))
+                }
+            }
+            state.open = []; Prefs.shared.d.developerMode = false
+            Prefs.shared.d.tellUpdates = true
+            for (name, new) in [("newest", "0.0.1"), ("available", "99.4")] {
+                UpdateService.shared.ask = { new }; await UpdateService.shared.check()
+                await save(PaneView(pane: .general).frame(width: 580, height: 420).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 420), dir.appendingPathComponent("settings-update-\(name).png"))
+            }
+            Prefs.shared.d.tellUpdates = false
+            Prefs.shared.d.coverButtons = true
+            await save(PaneView(pane: .appearance).frame(width: 580, height: 620).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 620), dir.appendingPathComponent("settings-cover-buttons.png"))
+            Prefs.shared.d.coverButtons = false
+            Prefs.shared.d.hudPower = false; SettingsReset.run(.closed)
+            await save(PaneView(pane: .closed).frame(width: 580, height: 620).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 620), dir.appendingPathComponent("settings-restored.png"))
+            LayoutHistory.shared.clear()
+        }
     }
 
-    private static func save<V: View>(_ v: V, _ size: CGSize, _ url: URL) async {
+    private static func save<V: View>(_ v: V, _ size: CGSize, _ url: URL, _ then: () -> Void = {}) async {
         let w = NSWindow(contentRect: CGRect(origin: CGPoint(x: -20000, y: -20000), size: size), styleMask: .borderless, backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
         let h = FlushHostingView(rootView: v)
         w.contentView = h
         w.orderFrontRegardless()
+        try? await Task.sleep(for: .milliseconds(150))
+        then()
         try? await Task.sleep(for: .milliseconds(450))
         h.layoutSubtreeIfNeeded()
         if let rep = h.bitmapImageRepForCachingDisplay(in: h.bounds) { h.cacheDisplay(in: h.bounds, to: rep); try? rep.representation(using: .png, properties: [:])?.write(to: url) }

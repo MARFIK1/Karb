@@ -27,7 +27,13 @@ extension NotchBehaviour {
         n.vm.open(.dashboard); n.vm.arranging = true; n.vm.pinned = true
         n.clickedOutside(away)
         #expect(n.vm.mode == .open && !n.vm.arranging)
-        n.vm.pinned = false
+
+        // Esc goes back one step at a time and keeps the pin until it closes the notch.
+        n.vm.arranging = true; n.vm.pick(.app)
+        n.escape(); #expect(n.vm.picking == nil && n.vm.arranging && n.vm.pinned)
+        n.escape(); #expect(n.vm.mode == .open && !n.vm.arranging && n.vm.pinned)
+        n.escape(); #expect(n.vm.mode == .closed && !n.vm.pinned)
+        n.vm.open(.dashboard)
 
         // With a menu open nothing about the notch changes; without one it closes as usual.
         at = inside; await watch(0.3)

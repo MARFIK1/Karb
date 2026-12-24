@@ -6,6 +6,12 @@ import SwiftUI
 enum AX {
     static var trusted: Bool { AXIsProcessTrusted() }
     static func prompt() { _ = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary) }
+    /// Asks for the permission. After an update macOS keeps showing the old one as given although it no longer counts,
+    /// so Karb first takes its own entry off the list.
+    static func ask() {
+        guard !Demo.active, !trusted, let id = Bundle.main.bundleIdentifier else { return }
+        Task { @MainActor in await Shell.run("/usr/bin/tccutil", ["reset", "Accessibility", id]); prompt() }
+    }
 
     static func attr(_ e: AXUIElement, _ k: String) -> CFTypeRef? {
         var v: CFTypeRef?

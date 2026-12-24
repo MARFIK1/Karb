@@ -10,16 +10,20 @@ import SwiftUI
         var order: [ModuleID], disabled: [ModuleID], first: ModuleID
         var profiles: [DashProfile], active: UUID?
         var music: IslandLayout, idle: IslandLayout
-        var apps: [String]
+        var apps: [String], actions: [QuickAction]
 
         init(_ d: PrefsData) {
             order = d.moduleOrder; disabled = d.disabledModules; first = d.defaultModule
             profiles = d.profiles; active = d.activeProfile
             music = d.musicIsland; idle = d.idleIsland
-            apps = d.launcherItems
+            apps = d.launcherItems; actions = d.quickActions
         }
     }
-    struct Step { let what: String; let before: State; let after: State }
+    struct Step {
+        let what: String, before: State, after: State
+        /// For a section of the settings that went back to its defaults.
+        var reset: (pane: SettingsPane, back: (inout PrefsData) -> Void)?
+    }
 
     @Published private(set) var steps: [Step] = []
     /// What has just changed, shown in the open notch for a few seconds.
@@ -28,7 +32,15 @@ import SwiftUI
 
     func record(_ what: String, _ before: State, _ after: State) {
         guard before != after else { return }
-        steps.append(Step(what: what, before: before, after: after))
+        add(Step(what: what, before: before, after: after))
+    }
+    func recordReset(_ what: String, _ pane: SettingsPane, _ back: @escaping (inout PrefsData) -> Void) {
+        let now = State(Prefs.shared.d)
+        add(Step(what: what, before: now, after: now, reset: (pane, back)))
+    }
+    private func add(_ s: Step) {
+        let what = s.what
+        steps.append(s)
         if steps.count > Self.most { steps.removeFirst() }
         notice = what
         AccessibilityNotification.Announcement(what).post()
@@ -45,13 +57,14 @@ import SwiftUI
         notice = nil
         var d = Prefs.shared.d
         Self.revert(s, in: &d)
-        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { Prefs.shared.d = d }
+        withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { Prefs.shared.replace(d) }
     }
 
     func clear() { hiding?.cancel(); steps = []; notice = nil }
 
     /// Puts back only what this step changed. Names and hours edited since then stay as they are.
     static func revert(_ s: Step, in d: inout PrefsData) {
+        if let r = s.reset { r.back(&d); return }
         let b = s.before, a = s.after
         if b.order != a.order { d.moduleOrder = b.order }
         if b.disabled != a.disabled { d.disabledModules = b.disabled }
@@ -59,6 +72,7 @@ import SwiftUI
         if b.music != a.music { d.musicIsland = b.music }
         if b.idle != a.idle { d.idleIsland = b.idle }
         if b.apps != a.apps { d.launcherItems = b.apps }
+        if b.actions != a.actions { d.quickActions = b.actions }
         for (i, p) in b.profiles.enumerated() {
             if let q = a.profiles.first(where: { $0.id == p.id }) {
                 guard q.slots != p.slots, let at = d.profiles.firstIndex(where: { $0.id == p.id }) else { continue }
@@ -78,11 +92,12 @@ import SwiftUI
 /// Says what has just changed and offers to take it back.
 struct UndoNotice: View {
     let what: String
+    var undo: () -> Void = { LayoutHistory.shared.undo() }
     @ObservedObject private var prefs = Prefs.shared
     var body: some View {
         HStack(spacing: 9) {
-            Text(what).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-            Button { LayoutHistory.shared.undo() } label: { Text(tr("Undo")).foregroundStyle(prefs.accent).contentShape(Rectangle()) }.buttonStyle(.plain)
+            Text(what).foregroundStyle(.soft(0.85)).lineLimit(1)
+            Button(action: undo) { Text(tr("Undo")).foregroundStyle(prefs.accent).contentShape(Rectangle()) }.buttonStyle(.notch)
         }
         .font(.system(size: 11, weight: .semibold))
         .padding(.horizontal, 12).frame(height: 22)

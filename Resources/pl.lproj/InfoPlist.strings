@@ -1,7 +1,7 @@
 "NSAppleEventsUsageDescription" = "Karb steruje odtwarzaniem muzyki, rozpoznaje YouTube Music w przeglądarce i przełącza tryb ciemny.";
 "NSCalendarsFullAccessUsageDescription" = "Karb pokazuje najbliższe wydarzenia w notchu.";
 "NSRemindersFullAccessUsageDescription" = "Karb synchronizuje Twoje zadania z Przypomnieniami.";
-"NSBluetoothAlwaysUsageDescription" = "Karb pokazuje podłączone urządzenia i poziom ich baterii.";
+"NSBluetoothAlwaysUsageDescription" = "Karb łączy Twoje słuchawki i pokazuje urządzenia Bluetooth z poziomem ich baterii.";
 "NSCameraUsageDescription" = "Karb pokazuje w notchu lustro. Nic się nie nagrywa.";
 "NSLocationUsageDescription" = "Karb używa przybliżonej lokalizacji do prognozy pogody.";
 "NSLocationWhenInUseUsageDescription" = "Karb używa przybliżonej lokalizacji do prognozy pogody.";

@@ -37,18 +37,46 @@ struct NotchRootView: View {
     @ObservedObject private var permissions = PermissionCenter.shared
     @ObservedObject private var ambient = AmbientColorService.shared
     @ObservedObject private var history = LayoutHistory.shared
+    @ObservedObject private var motion = Motion.shared
 
     private var expanded: Bool { vm.mode != .closed }
 
     var body: some View {
+        // The coordinates called "root" stay the ones the island is laid out in.
+        GeometryReader { g in
+            let k = vm.scale
+            moving.frame(width: g.size.width / k, height: g.size.height / k, alignment: .top)
+                .coordinateSpace(name: "root")
+                .scaleEffect(k, anchor: .topLeading)
+        }
+        .environment(\.colorScheme, .dark)
+        .environmentObject(vm)
+        .environment(\.keyNav, vm.keys)
+        .tint(prefs.accent)
+    }
+
+    @ViewBuilder private var moving: some View {
+        if motion.reduced {
+            // Nothing grows: the open notch fades in over the closed island, which stays under it until the end, and fades away from it.
+            ZStack(alignment: .top) { island.id(vm.mode).zIndex(expanded ? 1 : 0).transition(expanded ? .opacity.animation(.easeOut(duration: 0.15)) : Self.under) }
+        } else { island }
+    }
+    private static let under = AnyTransition.asymmetric(insertion: .identity, removal: .opacity.animation(.linear(duration: 0.02).delay(0.15)))
+
+    private var island: some View {
         let size = vm.size
         let shape = NotchShape(top: expanded ? 10 : 6, bottom: expanded ? 24 : size.height > vm.notch.height + 20 ? 20 : size.height > vm.notch.height + 6 ? 14 : 10)
-        ZStack(alignment: .top) {
+        return ZStack(alignment: .top) {
             if let c = ambient.color, prefs.d.frameMode == .live { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: true).transition(.opacity) }
             shape.fill(.black)
                 .shadow(color: .black.opacity(expanded ? 0.45 : 0), radius: 16, y: 6)
-            content
+            // In a stack of its own, so that what is going away stays inside the island. Without it SwiftUI puts it behind the
+            // black shape and leaves it uncut, and icons show below the closing island.
+            ZStack(alignment: .top) { content }
                 .frame(width: size.width, height: size.height, alignment: .top)
+                // While the island opens, SwiftUI can cut this a few points beside the black shape. Black that is wider than the
+                // island is then what shows there, and not widgets on the wallpaper.
+                .background { Color.black.padding(.horizontal, -40) }
                 .clipShape(shape)
             if let c = ambient.color { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: false).transition(.opacity) }
         }
@@ -57,7 +85,7 @@ struct NotchRootView: View {
         .onTapGesture { if vm.mode == .closed { vm.open() } }
         .contextMenu {
             Button(tr("Settings…")) { SettingsWindow.show() }
-            Button(tr("Customize the island…")) { SettingsWindow.show(.island) }
+            Button(tr("Customize the island…")) { SettingsWindow.show(.closed, fold: "closed.layout") }
             Button(tr("Hide the island") + (prefs.d.hotkeys[HotKeyAction.hide.rawValue].map { "  \($0.label)" } ?? "")) { NotchManager.shared.toggleHidden() }
             Button(tr("Snooze for %d min", prefs.d.snoozeMinutes)) { NotchManager.shared.snooze() }
             if ambient.available != false { Button(tr("Scan a color")) { ColorScan.shared.start() } }
@@ -66,21 +94,21 @@ struct NotchRootView: View {
             Button(tr("Quit Karb")) { NSApp.terminate(nil) }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .animation(.spring(response: 0.38, dampingFraction: 0.82), value: size)
-        .coordinateSpace(name: "root")
-        .environment(\.colorScheme, .dark)
-        .environmentObject(vm)
-        .tint(prefs.accent)
+        .animation(Motion.calm(.spring(response: 0.38, dampingFraction: 0.82)), value: size)
     }
 
     @ViewBuilder private var content: some View {
         switch vm.mode {
-        case .closed: CollapsedView(vm: vm).transition(.opacity)
-        case .open: ExpandedView(vm: vm).transition(.opacity.combined(with: .scale(scale: 0.94, anchor: .top)))
-        case .drop: DropView(vm: vm).transition(.opacity)
-        case .snap: SnapView(vm: vm).transition(.opacity)
+        // Waits until the icons are nearly gone, so the song's title does not lie on top of them.
+        case .closed: ZStack(alignment: .top) { CollapsedView(vm: vm) }.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.07)), removal: Self.leaving))
+        // Each is as large as it will be in the end: laid out to the changing width, the icons would run to the middle and back.
+        case .open: ExpandedView(vm: vm).frame(width: vm.openWidth).transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)), removal: Self.leaving))
+        case .drop: DropView(vm: vm).frame(width: vm.size(.drop).width).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
+        case .snap: SnapView(vm: vm).frame(width: vm.size(.snap).width).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
         }
     }
+    /// Gone before the island has become much smaller.
+    private static let leaving = AnyTransition.opacity.animation(.easeOut(duration: 0.12))
 }
 
 // MARK: Collapsed strip
@@ -93,8 +121,8 @@ struct CollapsedView: View {
     @ObservedObject private var permissions = PermissionCenter.shared
 
     var body: some View {
-        if let item = live.current, let layout = item.layout {
-            IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth).id(item.id).transition(.opacity)
+        if let item = live.current, let layout = vm.layout(item) {
+            IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth).id("\(item.id) \(vm.crowded)").transition(.opacity)
         } else if let item = live.current {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -103,8 +131,8 @@ struct CollapsedView: View {
                     right(item).frame(width: item.wing)
                 }
                 .frame(height: vm.notch.height)
-                if let b = item.below {
-                    Text(b).font(.system(size: 11, weight: .medium)).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+                if let b = vm.below(item) {
+                    Text(b).font(.system(size: 11, weight: .medium)).foregroundStyle(.soft(0.85)).lineLimit(1)
                         .padding(.horizontal, 14).frame(height: 20)
                 }
             }
@@ -146,13 +174,17 @@ private extension Text { func small() -> some View { font(.system(size: 11, weig
 struct MusicBars: NSViewRepresentable {
     var color: Color
     var playing: Bool
+    @ObservedObject private var motion = Motion.shared
+
+    init(color: Color, playing: Bool) { self.color = color; self.playing = playing }
 
     func makeNSView(context: Context) -> BarsView { BarsView() }
-    func updateNSView(_ v: BarsView, context: Context) { v.update(NSColor(color).cgColor, playing) }
+    func updateNSView(_ v: BarsView, context: Context) { v.update(NSColor(color).cgColor, playing, still: motion.reduced) }
 
     final class BarsView: NSView {
         private let bars = (0..<4).map { _ in CALayer() }
         private(set) var playing = false
+        private var still = false
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -162,12 +194,12 @@ struct MusicBars: NSViewRepresentable {
         required init?(coder: NSCoder) { nil }
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
-        func update(_ color: CGColor, _ on: Bool) {
+        func update(_ color: CGColor, _ on: Bool, still: Bool = false) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             for b in bars where b.backgroundColor != color { b.backgroundColor = color }
             CATransaction.commit()
-            if on != playing { playing = on; animate() }
+            if on != playing || still != self.still { playing = on; self.still = still; animate() }
         }
 
         override func layout() {
@@ -191,7 +223,12 @@ struct MusicBars: NSViewRepresentable {
         private func animate() {
             for (i, b) in bars.enumerated() {
                 b.removeAllAnimations()
-                guard playing, bounds.height > 0 else { continue }
+                // With Reduce motion they stand at different heights while music plays and are dots while it does not.
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                b.bounds.size.height = bounds.height * (playing && still ? [0.5, 0.95, 0.7, 0.4][i] : 0.25)
+                CATransaction.commit()
+                guard playing, !still, bounds.height > 0 else { continue }
                 let a = CAKeyframeAnimation(keyPath: "bounds.size.height")
                 a.values = [[0.35, 0.9, 0.5, 1, 0.35], [0.8, 0.4, 1, 0.55, 0.8], [0.5, 1, 0.35, 0.75, 0.5], [0.95, 0.45, 0.7, 0.35, 0.95]][i].map { bounds.height * $0 }
                 a.timingFunctions = Array(repeating: CAMediaTimingFunction(name: .easeInEaseOut), count: 4)
@@ -226,6 +263,9 @@ struct ExpandedView: View {
                     case .app:
                         Text(tr("Add an app")).strong(12.5).lineLimit(1).fixedSize()
                         AppSearchField(search: vm.search)
+                    case .action:
+                        Text(tr("Add an action")).strong(12.5).lineLimit(1)
+                        Spacer(minLength: 0)
                     }
                 }.frame(maxWidth: .infinity) } else { HStack(spacing: 6) {
                     Image(systemName: vm.module.icon).symbolRenderingMode(.monochrome).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).colorMultiply(prefs.accent)
@@ -253,6 +293,7 @@ struct ExpandedView: View {
             .frame(height: max(vm.notch.height, 34))
 
             ModuleView(module: vm.module)
+                .environment(\.keyModule, vm.module)
                 .padding(.horizontal, 16)
                 // The player's title and controls belong together; only lyrics need the extra room.
                 .frame(maxHeight: vm.module == .media && !prefs.d.showLyrics ? vm.module.contentHeight : .infinity)
@@ -262,7 +303,7 @@ struct ExpandedView: View {
 
             TabStrip(vm: vm).frame(height: NotchVM.tabBar).padding(.top, 4)
             if vm.noticeHeight > 0 { ZStack {
-                if let what = history.notice { UndoNotice(what: what).transition(.opacity) } else if vm.arranging, vm.picking == nil { Text(tr("Drag to reorder · Right-click an icon to hide it")).dim(11).transition(.opacity) }
+                if let q = vm.asking { TimeChoice(what: q, vm: vm).transition(.opacity) } else if let what = history.notice { UndoNotice(what: what).transition(.opacity) } else if vm.arranging, vm.picking == nil { Text(tr("Drag to reorder · Right-click an icon to hide it")).dim(11).transition(.opacity) }
                 if vm.arranging { HStack { Spacer(); PillButton(title: vm.picking == nil ? tr("Done") : tr("Cancel")) { if vm.picking != nil { vm.stopPicking() } else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } } }.fixedSize() }.padding(.trailing, 16).transition(.opacity) }
             }.frame(height: vm.noticeHeight) }
         }
@@ -278,7 +319,7 @@ struct ProfilePicker: View {
             Label(prefs.currentProfile.name, systemImage: prefs.currentProfile.icon).font(.system(size: 10.5, weight: .medium))
         }
         .menuStyle(.button).buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(0.8))
+        .foregroundStyle(.soft(0.8))
         .padding(.horizontal, 8).padding(.vertical, 3)
         .background(.white.opacity(0.1), in: Capsule())
         .fixedSize()
@@ -297,7 +338,7 @@ struct TabStrip: View {
         HStack(spacing: 3) {
             ForEach(Array(shown.enumerated()), id: \.element) { i, m in
                 tab(m)
-                    .reorderable(vm.arranging, i, shown.count, step: 35, $drag) { prefs.moveModule($0, $1) }
+                    .reorderable(vm.arranging, i, shown.count, step: 35, $drag, reaches: vm.reaches) { prefs.moveModule($0, $1) }
                     .contextMenu { Button(tr("Hide %@", m.title)) { prefs.setModule(m, on: false); if vm.module == m, let f = prefs.enabledModules.first { vm.select(f) } } }
             }
             if vm.arranging, !hidden.isEmpty {
@@ -309,10 +350,10 @@ struct TabStrip: View {
                     tab(m).contextMenu { Button(tr("Add to the bar")) { prefs.setModule(m, on: true) } }
                 }
                 Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { vm.showingAll.toggle() } } label: {
-                    Image(systemName: vm.showingAll ? "chevron.left" : "ellipsis").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                    Image(systemName: vm.showingAll ? "chevron.left" : "ellipsis").font(.system(size: 12, weight: .medium)).foregroundStyle(.soft(0.6))
                         .frame(width: 32, height: 24).contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.notch)
                 .help(vm.showingAll ? tr("Show less") : tr("More modules"))
                 .accessibilityLabel(vm.showingAll ? tr("Show less") : tr("More modules"))
             }
@@ -336,7 +377,7 @@ struct TabStrip: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.notch)
         .help(m.title)
         .accessibilityLabel(m.title)
     }
@@ -362,8 +403,8 @@ struct DropView: View {
                     .foregroundStyle(on ? .black : .white)
                     .frame(maxWidth: .infinity).frame(height: 80)
                     .background(on ? AnyShapeStyle(prefs.accent) : AnyShapeStyle(.white.opacity(0.08)), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .scaleEffect(on ? 1.04 : 1)
-                    .animation(.spring(response: 0.25, dampingFraction: 0.7), value: on)
+                    .scaleEffect(on && !Motion.shared.reduced ? 1.04 : 1)
+                    .animation(Motion.calm(.spring(response: 0.25, dampingFraction: 0.7)), value: on)
                     .onDrop(of: [.fileURL], isTargeted: Binding(get: { on }, set: { vm.dropHover = $0 ? t.id : (vm.dropHover == t.id ? nil : vm.dropHover) })) { providers in
                         loadURLs(providers) { DropRunner.run(t, $0) }
                         vm.close()
@@ -411,8 +452,8 @@ struct SnapView: View {
                             .offset(x: i.minX + i.width * l.unit.minX, y: i.minY + i.height * l.unit.minY)
                     }
                     .frame(width: 66, height: 52)
-                    .scaleEffect(on ? 1.06 : 1)
-                    .animation(.spring(response: 0.22, dampingFraction: 0.7), value: on)
+                    .scaleEffect(on && !Motion.shared.reduced ? 1.06 : 1)
+                    .animation(Motion.calm(.spring(response: 0.22, dampingFraction: 0.7)), value: on)
                     .background(GeometryReader { g in Color.clear.preference(key: SnapFrames.self, value: [l: g.frame(in: .named("root")).insetBy(dx: -4, dy: -4)]) })
                     .accessibilityLabel(l.title)
                 }

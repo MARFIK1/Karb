@@ -20,6 +20,14 @@ struct KeyCombo: Codable, Equatable {
 /// The colour around the island: the same as the accent, from the cover of the playing song, one of the user's own,
 /// taken from whatever is held at the notch, or none.
 enum FrameMode: String, Codable, CaseIterable { case off, accent, cover, saved, live }
+/// How large everything on the island is.
+enum TextSize: String, Codable, CaseIterable {
+    case normal, large, extraLarge
+    var scale: CGFloat { switch self { case .normal: 1; case .large: 1.15; case .extraLarge: 1.3 } }
+    /// How far grey text moves towards white: whoever needs larger text needs more contrast too.
+    var lift: Double { switch self { case .normal: 0; case .large: 0.38; case .extraLarge: 0.55 } }
+    @MainActor var title: String { switch self { case .normal: tr("Normal (text)"); case .large: tr("Large"); case .extraLarge: tr("Extra large") } }
+}
 enum ScreenMode: String, Codable, CaseIterable { case builtin, main, all }
 enum TranslateProvider: String, Codable, CaseIterable { case apple, ollama, openai }
 
@@ -38,15 +46,22 @@ struct PrefsData: Codable {
     var hideFromCapture = false
     var showInFullscreen = true
     var hideOverVideo = true
+    /// The closed island stays inside the menu bar while a window lies under it.
+    var makeRoom = true
+    /// Asks GitHub once a day for the newest version of Karb.
+    var tellUpdates = false
     var screenMode: ScreenMode = .builtin
     var accentHex = "#FF8A4C"
     var frameMode = FrameMode.cover
+    /// With the frame from the cover: buttons and everything else in the accent colour follow the cover too.
+    var coverButtons = false
     /// The last colour that was read or picked for the frame; empty when there is none.
     var frameColor = ""
     /// Light the object with the screen when something covers the sensor in a lit room.
     var ambientLight = false
     /// Seconds; 0 keeps the colour until another one is shown.
     var liveKeep = 60
+    var textSize = TextSize.normal
     var widthScale = 1.0
     var verticalNudge = 0.0
     var virtualNotchWidth = 190.0
@@ -62,6 +77,8 @@ struct PrefsData: Codable {
     var liveCalendar = true
     var liveCalendarMinutes = 30
     var liveBluetooth = true
+    /// Address of the headphones or speaker used last. macOS does not say what kind of device a disconnected one is.
+    var lastAudioDevice = ""
     var liveNotifications = true
     var hudVolume = true
     var hudBrightness = true
@@ -78,6 +95,7 @@ struct PrefsData: Codable {
     ]
     var activeProfile: UUID?
     var launcherItems: [String] = []
+    var quickActions = QuickAction.usual
     var shortcutItems: [String] = []
     var hideWidgetHeaders = false
 
@@ -207,7 +225,12 @@ struct PrefsData: Codable {
     }
     /// Time in apps is counted only while something can show it.
     var countsScreenTime: Bool { d.screenTimeOn && (isOn(.screenTime) || d.profiles.contains { $0.slots.contains(.screenTime) }) }
-    var accent: Color { Color(hex: d.accentHex) }
+    /// The colour the user chose.
+    var chosenAccent: Color { Color(hex: d.accentHex) }
+    /// The cover's colour while buttons follow it and something plays. `AmbientColorService` keeps it up to date.
+    @Published var coverAccent: Color?
+    /// For buttons, selected icons and highlights in the notch.
+    var accent: Color { coverAccent ?? chosenAccent }
 
     /// Changes the layout in a way that can be undone. `what` tells the user what happened.
     func change(_ what: String, _ f: (inout PrefsData) -> Void) {
@@ -216,6 +239,12 @@ struct PrefsData: Codable {
         f(&next)
         d = next
         LayoutHistory.shared.record(what, before, LayoutHistory.State(next))
+    }
+    /// Many settings at once. Shortcuts need to be told to macOS.
+    func replace(_ new: PrefsData) {
+        let keys = d.hotkeys
+        d = new
+        if keys != new.hotkeys { HotKeys.shared.reload() }
     }
     func editSlots(_ what: String, _ f: (inout [WidgetID]) -> Void) {
         guard !d.profiles.isEmpty else { return }

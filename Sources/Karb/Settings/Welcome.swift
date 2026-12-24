@@ -127,7 +127,7 @@ struct WelcomeView: View {
         let on = choice == s
         return Button { withAnimation(.easeOut(duration: 0.2)) { choice = on && !fresh ? nil : s } } label: {
             VStack(alignment: .leading, spacing: 4) {
-                Image(systemName: s.icon).font(.system(size: 17, weight: .medium)).foregroundStyle(on ? prefs.accent : .secondary).frame(height: 24)
+                Image(systemName: s.icon).font(.system(size: 17, weight: .medium)).foregroundStyle(on ? prefs.chosenAccent : .secondary).frame(height: 24)
                 Text(s.title).fontWeight(.medium)
                 Text(s.text).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
@@ -135,7 +135,7 @@ struct WelcomeView: View {
             .padding(14)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? prefs.accent : .primary.opacity(0.1), lineWidth: on ? 2 : 1) }
+            .overlay { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(on ? prefs.chosenAccent : .primary.opacity(0.1), lineWidth: on ? 2 : 1) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -155,6 +155,10 @@ struct WelcomeView: View {
             WelcomeRow(icon: "slider.horizontal.3", title: tr("Drag things where you want them"), text: tr("Click this icon in the open notch. Other modules wait under “…”.")) {}
             Divider()
             WelcomeRow(icon: "power", title: tr("Launch at login"), text: tr("You can turn it off in Settings.")) { VStack(alignment: .trailing) { LoginToggle().labelsHidden().toggleStyle(.switch) } }
+            Divider()
+            WelcomeRow(icon: "arrow.down.circle", title: tr("Tell me about new versions"), text: tr("Asks GitHub once a day. Sends nothing about you.")) {
+                Toggle(tr("Tell me about new versions"), isOn: $prefs.d.tellUpdates).labelsHidden().toggleStyle(.switch)
+            }
         }
     }
 }
@@ -211,6 +215,8 @@ private struct WelcomeConnections: View {
 struct NotchPreview: View {
     let d: PrefsData
     var frame: Color?
+    /// In place of the chosen colour.
+    var accent: Color?
     /// Shows only the first few widgets and icons, for a narrow place.
     var compact = false
     private var modules: [ModuleID] { d.moduleOrder.filter { !d.disabledModules.contains($0) && (d.developerMode || !$0.forDevelopers) } }
@@ -237,7 +243,7 @@ struct NotchPreview: View {
                     Image(systemName: m.icon).font(.system(size: 10.5, weight: .medium))
                         .foregroundStyle(m == d.defaultModule ? .black : .white.opacity(0.65))
                         .frame(width: cell, height: 20)
-                        .background { if m == d.defaultModule { Capsule().fill(Color(hex: d.accentHex)) } }
+                        .background { if m == d.defaultModule { Capsule().fill(accent ?? Color(hex: d.accentHex)) } }
                 }
                 if hides || compact && modules.count > 6 { Image(systemName: "ellipsis").font(.system(size: 10.5, weight: .medium)).foregroundStyle(.white.opacity(0.65)).frame(width: cell, height: 20) }
             }

@@ -1,14 +1,60 @@
 import SwiftUI
 
+/// Covers made ready for the size they are shown at. The screen itself looks at only a few of the picture's dots when it
+/// shrinks one, so a detailed cover turns into noise. Here every dot counts.
+@MainActor enum SmoothCover {
+    private final class Copies { var bySide: [Int: NSImage] = [:] }
+    /// A copy lives as long as its cover.
+    private static let made = NSMapTable<NSImage, Copies>.weakToStrongObjects()
+
+    static func fit(_ i: NSImage, _ side: CGFloat, _ scale: CGFloat) -> NSImage {
+        let px = Int((side * scale).rounded(.up))
+        if let known = made.object(forKey: i)?.bySide[px] { return known }
+        let copies = made.object(forKey: i) ?? Copies()
+        // The original stays when it is no larger than needed.
+        let small = shrink(i, px).map { NSImage(cgImage: $0, size: NSSize(width: CGFloat($0.width) / scale, height: CGFloat($0.height) / scale)) } ?? i
+        copies.bySide[px] = small
+        made.setObject(copies, forKey: i)
+        return small
+    }
+
+    /// The shorter side becomes `px`, because covers fill a square. Going down by halves averages neighbouring dots.
+    static func shrink(_ i: NSImage, _ px: Int) -> CGImage? {
+        guard px > 0, var now = i.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        let k = Double(px) / Double(min(now.width, now.height))
+        guard k < 1 else { return nil }
+        let w = max(Int((Double(now.width) * k).rounded()), px), h = max(Int((Double(now.height) * k).rounded()), px)
+        let space = now.colorSpace.flatMap { $0.model == .rgb && $0.supportsOutput ? $0 : nil } ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        func draw(_ from: CGImage, _ w: Int, _ h: Int) -> CGImage? {
+            guard let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+            c.interpolationQuality = .high
+            c.draw(from, in: CGRect(x: 0, y: 0, width: w, height: h))
+            return c.makeImage()
+        }
+        while now.width >= w * 2, now.height >= h * 2 {
+            guard let half = draw(now, now.width / 2, now.height / 2) else { return nil }
+            now = half
+        }
+        return now.width == w && now.height == h ? now : draw(now, w, h)
+    }
+}
+
+/// A cover that fills a square.
+struct CoverImage: View {
+    let image: NSImage, side: CGFloat
+    @Environment(\.displayScale) private var scale
+    var body: some View { Image(nsImage: SmoothCover.fit(image, side, scale)).resizable().interpolation(.high).aspectRatio(contentMode: .fill).frame(width: side, height: side) }
+}
+
 struct ArtworkView: View {
     var size: CGFloat
     var radius: CGFloat = 10
     @ObservedObject private var m = MediaService.shared
     var body: some View {
         Group {
-            if let a = m.artwork { Image(nsImage: a).resizable().aspectRatio(contentMode: .fill) } else {
+            if let a = m.artwork { CoverImage(image: a, side: size) } else {
                 LinearGradient(colors: [m.tint, m.tint.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    .overlay(Image(systemName: "music.note").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.white.opacity(0.85)))
+                    .overlay(Image(systemName: "music.note").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.soft(0.85)))
             }
         }
         .frame(width: size, height: size)
@@ -100,7 +146,7 @@ struct LyricsView: View {
                             ForEach(l.lines) { line in
                                 Text(line.text.isEmpty ? "♪" : line.text)
                                     .font(.system(size: size, weight: line.id == now ? .bold : .medium))
-                                    .foregroundStyle(.white.opacity(now == nil ? 0.8 : line.id == now ? 1 : 0.35))
+                                    .foregroundStyle(.soft(now == nil ? 0.8 : line.id == now ? 1 : 0.35))
                                     .frame(maxWidth: .infinity, alignment: .leading).id(line.id)
                                     .onTapGesture { if l.synced { m.seek(line.time) } }
                             }
