@@ -83,7 +83,9 @@ extension NotchBehaviour {
         #expect(n.vm.module == .dashboard)
     }
 
-    @Test(.enabled(if: !NSScreen.screens.isEmpty)) func welcomeAppliesTheChosenSetAndCloses() async throws {
+    /// Only from macOS 26 on. Before that, SwiftUI's standard buttons are system ones, which wait for a real mouse after a press.
+    @Test(.enabled(if: !NSScreen.screens.isEmpty && ProcessInfo.processInfo.isOperatingSystemAtLeast(.init(majorVersion: 26, minorVersion: 0, patchVersion: 0))))
+    func welcomeAppliesTheChosenSetAndCloses() async throws {
         _ = NSApplication.shared
         let p = Prefs.shared, saved = p.d
         defer { p.d = saved }
@@ -96,7 +98,9 @@ extension NotchBehaviour {
         }
         func click(_ w: NSWindow, _ x: CGFloat, _ y: CGFloat) async throws {
             try? await Task.sleep(for: .milliseconds(400))
-            try clickLikeAMouse(w, NSPoint(x: x, y: w.frame.height - y))
+            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                w.sendEvent(try #require(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: w.frame.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
+            }
             try? await Task.sleep(for: .milliseconds(200))
         }
         let next = (x: WelcomeView.size.width - 60, y: WelcomeView.size.height - 38)
@@ -109,7 +113,7 @@ extension NotchBehaviour {
         try await click(first, 120, 270) // the first card, Music
         #expect(p.enabledModules == StarterSet.work.modules) // only a preview so far
         try await click(first, next.x, next.y)
-        #expect(p.enabledModules == StarterSet.music.modules, "\(lastPressed)")
+        #expect(p.enabledModules == StarterSet.music.modules)
         try await click(first, next.x, next.y); #expect(!closed)
         try await click(first, next.x, next.y); #expect(closed)
         first.close()
@@ -144,22 +148,5 @@ extension NotchBehaviour {
         #expect(w.level == .floating)
         try? await Task.sleep(for: .seconds(1.2))
         #expect(w.level == .normal && w.isVisible)
-    }
-}
-
-/// The last system button that was pressed, to explain a failure on a system that is not at hand.
-@MainActor private var lastPressed = "no system button"
-
-/// On macOS 15 and older a pressed system button waits for more events until it is let go, which never comes in a test.
-/// Handing it one through the app's queue, or `performClick`, is no way out: both end the whole test process. So only
-/// the action of such a button is called.
-@MainActor func clickLikeAMouse(_ w: NSWindow, _ at: NSPoint) throws {
-    if let b = w.contentView?.superview?.hitTest(at) as? NSControl {
-        let sent = b.sendAction(b.action, to: b.target)
-        lastPressed = "\(type(of: b)), action \(b.action.map(NSStringFromSelector) ?? "none"), target \(b.target.map { "\(type(of: $0))" } ?? "none"), enabled \(b.isEnabled), sent \(sent)"
-        return
-    }
-    for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-        w.sendEvent(try #require(NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
     }
 }
