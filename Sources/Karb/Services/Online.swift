@@ -63,19 +63,27 @@ struct Place: Identifiable, Equatable { let id: Int; let name: String; let detai
 
     func start() {
         guard !Demo.active else { return }
-        if Prefs.shared.d.weatherUseLocation { location.requestLocation() }
+        // Creating the manager reports the permission, and the place is read only if it is there. Asking at launch would
+        // surprise the user, for example after an update that made macOS forget the answer; the saved place still works.
+        if Prefs.shared.d.weatherUseLocation { _ = location }
         Task { await refresh() }
         timer = Timer.scheduledTimer(withTimeInterval: 1200, repeats: true) { [weak self] _ in Task { @MainActor in await self?.refresh() } }
     }
 
+    /// The window from which the user allowed the location.
+    private weak var asker: NSWindow?
+
     func useLocation() {
         if location.authorizationStatus == .denied { openPrivacyPane("Privacy_LocationServices"); return }
         Prefs.shared.d.weatherUseLocation = true
-        if location.authorizationStatus == .notDetermined { location.requestWhenInUseAuthorization() } else { location.requestLocation() }
+        if location.authorizationStatus == .notDetermined { asker = AfterAsking.window; location.requestWhenInUseAuthorization() } else { location.requestLocation() }
     }
 
     nonisolated func locationManagerDidChangeAuthorization(_ m: CLLocationManager) {
-        let ok = m.authorizationStatus == .authorizedAlways
+        let ok = m.authorizationStatus == .authorizedAlways, asked = m.authorizationStatus != .notDetermined
+        Task { @MainActor in
+            if asked, let w = self.asker { self.asker = nil; await AfterAsking.bringBack(w) }
+        }
         Task { @MainActor in if ok, Prefs.shared.d.weatherUseLocation { self.location.requestLocation() } }
     }
     nonisolated func locationManager(_ m: CLLocationManager, didFailWithError e: Error) {

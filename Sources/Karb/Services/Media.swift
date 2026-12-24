@@ -38,7 +38,7 @@ enum Player: String, CaseIterable {
     private var covers: [String: NSImage] = [:]
     var onTrackChange: (() -> Void)?
     private var webToggle: AnyCancellable?
-    var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { await YouTubeMusic.check($0, trusted: $1) }
+    var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { r, trusted in await AfterAsking.run { await YouTubeMusic.check(r, trusted: trusted) } }
     private var latest: NowPlayingReport?
     /// What the browser said about the title that plays there now.
     private var judged: (id: String, ok: Bool, video: String?)?
@@ -207,7 +207,7 @@ enum Player: String, CaseIterable {
     func connect() {
         Prefs.shared.d.mediaConnected = true
         artworkFor = ""
-        Task { await refresh() }
+        Task { await AfterAsking.run { await refresh() } }
     }
 
     func refresh() async {
@@ -306,8 +306,9 @@ enum Player: String, CaseIterable {
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
+    /// The colour a cover is remembered by: its most common vivid one, or the plain average when there is hardly any colour.
+    /// Averaging everything turns a red and green cover brown.
     static func averageColor(_ image: NSImage) -> Color {
-        var px = [UInt8](repeating: 0, count: 4)
         // A small copy first: scaling straight to one pixel would skip most of the picture.
         let n = 24
         var small = [UInt8](repeating: 0, count: n * n * 4)
@@ -318,12 +319,25 @@ enum Player: String, CaseIterable {
                   c.draw(cg, in: CGRect(x: 0, y: 0, width: n, height: n))
                   return true
               }) else { return .gray }
-        // Divide by the alpha sum, so the clear corners of an app icon do not darken the result.
-        var sum = [0, 0, 0, 0]
-        for i in small.indices { sum[i % 4] += Int(small[i]) }
-        guard sum[3] > 0 else { return .gray }
-        for i in 0..<3 { px[i] = UInt8(min(255, sum[i] * 255 / sum[3])) }
-        let c = NSColor(srgbRed: CGFloat(px[0]) / 255, green: CGFloat(px[1]) / 255, blue: CGFloat(px[2]) / 255, alpha: 1)
+        struct Sum { var r = 0.0, g = 0.0, b = 0.0, weight = 0.0 }
+        var all = Sum(), hues = [Sum](repeating: Sum(), count: 12)
+        for i in stride(from: 0, to: small.count, by: 4) {
+            // The channels are already multiplied by alpha, so the clear corners of an app icon do not darken the result.
+            let r = Double(small[i]) / 255, g = Double(small[i + 1]) / 255, b = Double(small[i + 2]) / 255, alpha = Double(small[i + 3]) / 255
+            func add(_ s: inout Sum, _ w: Double) { s.r += r * w; s.g += g * w; s.b += b * w; s.weight += alpha * w }
+            add(&all, 1)
+            let top = max(r, g, b), spread = top - min(r, g, b)
+            guard spread > 0.12 else { continue }
+            let h = top == r ? (g - b) / spread : top == g ? 2 + (b - r) / spread : 4 + (r - g) / spread
+            // Halves of a sixth of the circle; the first one is centred on red.
+            add(&hues[Int(((h + 6.25) * 2).rounded(.down)) % 12], spread)
+        }
+        guard all.weight > 0 else { return .gray }
+        // Neighbours count too, so that a colour on the border of two groups is not split in half.
+        let best = hues.indices.max { a, b in near(a) < near(b) }!
+        func near(_ i: Int) -> Double { hues[i].weight + (hues[(i + 1) % 12].weight + hues[(i + 11) % 12].weight) / 4 }
+        let s = near(best) > all.weight * 0.03 && hues[best].weight > 0 ? hues[best] : all
+        let c = NSColor(srgbRed: min(1, s.r / s.weight), green: min(1, s.g / s.weight), blue: min(1, s.b / s.weight), alpha: 1)
         // Lift dark covers so the tint stays visible on black.
         return Color(hue: c.hueComponent, saturation: min(c.saturationComponent * 1.3, 0.85), brightness: max(c.brightnessComponent, 0.65))
     }

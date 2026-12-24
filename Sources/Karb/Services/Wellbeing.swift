@@ -76,7 +76,11 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
     @Published var today = UsageDay()
     @Published private(set) var apps: [AppUsage] = []
     private var day = Date.now.dayKey
-    private var current: String?
+    /// The lock screen, password prompts and system messages. They are not apps anyone chose to use.
+    static let system: Set<String> = ["com.apple.loginwindow", "com.apple.SecurityAgent", "com.apple.UserNotificationCenter"]
+    /// The app being counted; nothing while a system window is in front.
+    private(set) var current: String?
+    private var lastApp: String?
     private var last = Date.now
     private var timer: Timer?
     private var locked = false
@@ -91,21 +95,26 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
     func start() {
         guard !Demo.active else { return }
         today = Store.load("usage-\(day).json") ?? UsageDay()
-        current = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        lastApp = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+        current = lastApp.flatMap { Self.system.contains($0) ? nil : $0 }
         rebuild()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
             let id = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.bundleIdentifier
-            Task { @MainActor in
-                guard let self else { return }
-                self.count()
-                if id != self.current, Prefs.shared.countsScreenTime { self.today.switches += 1 }
-                self.current = id
-            }
+            Task { @MainActor in self?.activated(id) }
         }
         let c = DistributedNotificationCenter.default()
         c.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.count(); self?.locked = true } }
         c.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.locked = false; self?.last = .now } }
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+    }
+
+    func activated(_ id: String?) {
+        count()
+        if let id, Self.system.contains(id) { current = nil; return }
+        // Coming back from a password prompt to the same app is not a switch.
+        if id != lastApp, Prefs.shared.countsScreenTime { today.switches += 1 }
+        lastApp = id
+        current = id
     }
 
     private func tick() {

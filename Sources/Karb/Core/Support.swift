@@ -89,6 +89,17 @@ extension Color {
         self.init(.sRGB, red: Double((v >> 16) & 255) / 255, green: Double((v >> 8) & 255) / 255, blue: Double(v & 255) / 255)
     }
 
+    /// Lightened as little as needed to be readable on black and under black symbols, which is where the accent goes.
+    var readableOnBlack: Color {
+        guard let c = NSColor(self).usingColorSpace(.sRGB) else { return self }
+        func light(_ v: CGFloat) -> CGFloat { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
+        for step in 0...20 {
+            let k = CGFloat(step) / 20, p = [c.redComponent, c.greenComponent, c.blueComponent].map { $0 + (1 - $0) * k }
+            if 0.2126 * light(p[0]) + 0.7152 * light(p[1]) + 0.0722 * light(p[2]) >= 0.18 { return Color(.sRGB, red: p[0], green: p[1], blue: p[2]) }
+        }
+        return .white
+    }
+
     var hexString: String {
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#FF8A4C" }
         return String(format: "#%02X%02X%02X", Int(round(c.redComponent * 255)), Int(round(c.greenComponent * 255)), Int(round(c.blueComponent * 255)))
@@ -124,4 +135,31 @@ extension NSScreen {
 
 @MainActor func openPrivacyPane(_ anchor: String) {
     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") { NSWorkspace.shared.open(url) }
+}
+
+/// After a permission question macOS hands the screen back to the app that was in front before, which buries the Karb
+/// window the question came from. This puts that window on top again.
+@MainActor enum AfterAsking {
+    /// The Karb window the user is working in, if any.
+    static var window: NSWindow? { NSApp.keyWindow.flatMap { $0.styleMask.contains(.titled) ? $0 : nil } }
+
+    static func run<T: Sendable>(_ ask: () async -> T) async -> T { await run(window, ask) }
+    static func run<T: Sendable>(_ w: NSWindow?, _ ask: () async -> T) async -> T {
+        let start = Date.now
+        let answer = await ask()
+        // A reply this quick means that macOS had nothing to ask.
+        if let w, Date.now.timeIntervalSince(start) > 0.5 { Task { await bringBack(w) } }
+        return answer
+    }
+
+    static func bringBack(_ w: NSWindow) async {
+        guard w.isVisible, w.level == .normal else { return }
+        // The other app may come forward a moment later, so stay above it until that has passed.
+        w.level = .floating
+        NSApp.activate(ignoringOtherApps: true)
+        w.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .seconds(1))
+        w.level = .normal
+        if w.isVisible { w.orderFrontRegardless() }
+    }
 }

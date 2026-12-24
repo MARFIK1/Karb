@@ -36,6 +36,7 @@ struct NotchRootView: View {
     @ObservedObject private var calendar = CalendarService.shared
     @ObservedObject private var permissions = PermissionCenter.shared
     @ObservedObject private var ambient = AmbientColorService.shared
+    @ObservedObject private var history = LayoutHistory.shared
 
     private var expanded: Bool { vm.mode != .closed }
 
@@ -209,22 +210,36 @@ struct MusicBars: NSViewRepresentable {
 
 struct ExpandedView: View {
     @ObservedObject var vm: NotchVM
+    @ObservedObject private var history = LayoutHistory.shared
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 0) {
-                HStack(spacing: 6) {
+                if let picking = vm.picking { HStack(spacing: 6) {
+                    IconButton(icon: "chevron.left", help: tr("Back")) { vm.stopPicking() }
+                    switch picking {
+                    case .widget(let pick):
+                        Text(pick.title).strong(12.5).lineLimit(1)
+                        if !pick.adding { PillButton(title: WidgetID.empty.title, icon: WidgetID.empty.icon) { withAnimation { pick.apply(.empty); vm.picking = nil } }.fixedSize() }
+                        Spacer(minLength: 0)
+                    case .app:
+                        Text(tr("Add an app")).strong(12.5).lineLimit(1).fixedSize()
+                        AppSearchField(search: vm.search)
+                    }
+                }.frame(maxWidth: .infinity) } else { HStack(spacing: 6) {
                     Image(systemName: vm.module.icon).symbolRenderingMode(.monochrome).font(.system(size: 11, weight: .semibold)).foregroundStyle(.white).colorMultiply(prefs.accent)
                     Text(vm.module.title).strong(12.5)
                     if vm.module == .dashboard { ProfilePicker() }
+                    if !prefs.isOn(vm.module) { PillButton(title: tr("Add to the bar"), icon: "plus") { withAnimation { prefs.setModule(vm.module, on: true) } }.fixedSize() }
                     Spacer(minLength: 0)
-                }
-                .frame(maxWidth: .infinity)
+                }.frame(maxWidth: .infinity) }
                 Color.clear.frame(width: vm.physical ? vm.notch.width + 12 : 20)
                 HStack(spacing: 2) {
                     Spacer(minLength: 0)
+                    if vm.picking == .app { PillButton(title: tr("Other…")) { if Launcher.pick() { vm.stopPicking() } }.fixedSize().padding(.trailing, 4) }
                     if vm.module != .dashboard { IconButton(icon: "macwindow", help: tr("Open in a window")) { ModuleWindow.toggle(vm.module) } }
+                    if vm.arranging, vm.picking == nil, let s = history.steps.last { IconButton(icon: "arrow.uturn.backward", help: tr("Undo") + " – " + s.what) { history.undo() } }
                     IconButton(icon: "slider.horizontal.3", active: vm.arranging, help: vm.arranging ? tr("Done") : tr("Customize")) {
                         if !vm.arranging, vm.module != .dashboard, prefs.isOn(.dashboard) { vm.select(.dashboard) }
                         withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging.toggle() }
@@ -239,11 +254,17 @@ struct ExpandedView: View {
 
             ModuleView(module: vm.module)
                 .padding(.horizontal, 16)
-                .frame(height: vm.module.contentHeight)
+                // The player's title and controls belong together; only lyrics need the extra room.
+                .frame(maxHeight: vm.module == .media && !prefs.d.showLyrics ? vm.module.contentHeight : .infinity)
+                .frame(height: vm.contentHeight)
                 .id(vm.module)
                 .transition(.opacity)
 
             TabStrip(vm: vm).frame(height: NotchVM.tabBar).padding(.top, 4)
+            if vm.noticeHeight > 0 { ZStack {
+                if let what = history.notice { UndoNotice(what: what).transition(.opacity) } else if vm.arranging, vm.picking == nil { Text(tr("Drag to reorder · Right-click an icon to hide it")).dim(11).transition(.opacity) }
+                if vm.arranging { HStack { Spacer(); PillButton(title: vm.picking == nil ? tr("Done") : tr("Cancel")) { if vm.picking != nil { vm.stopPicking() } else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } } }.fixedSize() }.padding(.trailing, 16).transition(.opacity) }
+            }.frame(height: vm.noticeHeight) }
         }
     }
 }
@@ -272,36 +293,52 @@ struct TabStrip: View {
     @State private var drag: RowDrag?
 
     var body: some View {
+        let shown = prefs.enabledModules, hidden = prefs.hiddenModules
         HStack(spacing: 3) {
-            ForEach(Array(prefs.enabledModules.enumerated()), id: \.element) { i, m in
-                let on = vm.module == m
-                Button { vm.select(m) } label: {
-                    Image(systemName: m.icon)
-                        .symbolRenderingMode(.monochrome)
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(.white).colorMultiply(on ? .black : .white).opacity(on ? 1 : 0.6)
-                        .frame(width: 32, height: 24)
-                        .background { if on { Capsule().fill(prefs.accent).matchedGeometryEffect(id: "tab", in: ns) } }
-                        .overlay(alignment: .topTrailing) {
-                            if m == .notifications, notes.unread > 0, !on { Circle().fill(.red).frame(width: 6, height: 6).offset(x: -5, y: 2) }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .help(m.title)
-                .accessibilityLabel(m.title)
-                .reorderable(vm.arranging, i, prefs.enabledModules.count, step: 35, $drag) { prefs.moveModule($0, $1) }
-                .contextMenu { Button(tr("Hide %@", m.title)) { prefs.setModule(m, on: false); if vm.module == m, let f = prefs.enabledModules.first { vm.select(f) } } }
+            ForEach(Array(shown.enumerated()), id: \.element) { i, m in
+                tab(m)
+                    .reorderable(vm.arranging, i, shown.count, step: 35, $drag) { prefs.moveModule($0, $1) }
+                    .contextMenu { Button(tr("Hide %@", m.title)) { prefs.setModule(m, on: false); if vm.module == m, let f = prefs.enabledModules.first { vm.select(f) } } }
             }
-            let hidden = prefs.availableModules.filter { !prefs.isOn($0) }
             if vm.arranging, !hidden.isEmpty {
                 Menu { ForEach(hidden) { m in Button { prefs.setModule(m, on: true) } label: { Label(m.title, systemImage: m.icon) } } } label: { Image(systemName: "plus") }
                     .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 28, height: 24).accessibilityLabel(tr("Add a module"))
+            } else if !hidden.isEmpty {
+                // The open module always has its icon, also when it is only visiting.
+                ForEach(hidden.filter { vm.showingAll || $0 == vm.module }) { m in
+                    tab(m).contextMenu { Button(tr("Add to the bar")) { prefs.setModule(m, on: true) } }
+                }
+                Button { withAnimation(.spring(response: 0.32, dampingFraction: 0.85)) { vm.showingAll.toggle() } } label: {
+                    Image(systemName: vm.showingAll ? "chevron.left" : "ellipsis").font(.system(size: 12, weight: .medium)).foregroundStyle(.white.opacity(0.6))
+                        .frame(width: 32, height: 24).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(vm.showingAll ? tr("Show less") : tr("More modules"))
+                .accessibilityLabel(vm.showingAll ? tr("Show less") : tr("More modules"))
             }
         }
         .padding(3)
         .background(.white.opacity(0.06), in: Capsule())
         .overlay { if vm.arranging { Capsule().strokeBorder(prefs.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])) } }
+    }
+
+    private func tab(_ m: ModuleID) -> some View {
+        let on = vm.module == m
+        return Button { vm.select(m) } label: {
+            Image(systemName: m.icon)
+                .symbolRenderingMode(.monochrome)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white).colorMultiply(on ? .black : .white).opacity(on ? 1 : 0.6)
+                .frame(width: 32, height: 24)
+                .background { if on { Capsule().fill(prefs.accent).matchedGeometryEffect(id: "tab", in: ns) } }
+                .overlay(alignment: .topTrailing) {
+                    if m == .notifications, notes.unread > 0, !on { Circle().fill(.red).frame(width: 6, height: 6).offset(x: -5, y: 2) }
+                }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(m.title)
+        .accessibilityLabel(m.title)
     }
 }
 

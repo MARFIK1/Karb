@@ -144,4 +144,56 @@ extension NotchBehaviour {
         s.clear()
         #expect(s.color == nil && Prefs.shared.d.frameColor.isEmpty)
     }
+
+    @Test func frameFollowsTheAccentAndTheCover() async {
+        let s = AmbientColorService.shared, m = MediaService.shared, before = Prefs.shared.d, playing = m.playing, tint = m.tint
+        defer { m.playing = playing; m.tint = tint; Prefs.shared.d = before; s.apply(.off) }
+        Prefs.shared.d.frameMode = .accent; Prefs.shared.d.accentHex = "#4C9BFF"; s.apply(.accent)
+        #expect(s.color?.hexString == "#4C9BFF")
+        m.playing = true; m.tint = Color(hex: "#E0564A")
+        Prefs.shared.d.frameMode = .cover; s.apply(.cover)
+        #expect(s.color?.hexString == "#E0564A")
+        // Nothing plays, so there is no cover to follow.
+        m.playing = false; s.apply(.cover)
+        #expect(s.color == nil)
+        // The sensor starts from black, not from the last cover.
+        m.playing = true; s.apply(.cover); Prefs.shared.d.frameMode = .live; s.apply(.live)
+        #expect(s.color == nil)
+        // "Back to black" has to last, although the next song has a cover too.
+        Prefs.shared.d.frameMode = .cover; s.apply(.cover); s.clear()
+        #expect(s.color == nil && Prefs.shared.d.frameMode == .off)
+    }
+}
+
+@Test func existingUsersKeepTheirFrame() throws {
+    #expect(PrefsData().frameMode == .cover) // a new install
+    var saved = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(PrefsData())) as? [String: Any])
+    for m in ["live", "saved", "off"] { saved["frameMode"] = m; #expect(PrefsData.merged(saved: saved).frameMode.rawValue == m) }
+}
+
+@Test func darkAccentsBecomeReadable() {
+    #expect(Color(hex: "#FF8A4C").readableOnBlack.hexString == "#FF8A4C")
+    for a in AppearancePane.accents { #expect(Color(hex: a.hex).readableOnBlack.hexString == a.hex) }
+    let navy = NSColor(Color(hex: "#000080").readableOnBlack).usingColorSpace(.sRGB)!
+    #expect(navy.blueComponent > navy.redComponent && navy.brightnessComponent > 0.6)
+}
+
+@MainActor @Test func coverColorIsVividNotMuddy() {
+    func hue(_ parts: [(NSColor, CGFloat)]) -> (h: Double, s: Double) {
+        let i = NSImage(size: NSSize(width: 240, height: 240), flipped: false) { _ in
+            var x: CGFloat = 0
+            for (c, w) in parts { c.setFill(); NSRect(x: x, y: 0, width: 240 * w, height: 240).fill(); x += 240 * w }
+            return true
+        }
+        let c = NSColor(MediaService.averageColor(i)).usingColorSpace(.sRGB)!
+        return (c.hueComponent * 360, c.saturationComponent)
+    }
+    let red = NSColor(srgbRed: 0.85, green: 0.1, blue: 0.1, alpha: 1), green = NSColor(srgbRed: 0.1, green: 0.7, blue: 0.2, alpha: 1), black = NSColor(srgbRed: 0.05, green: 0.05, blue: 0.05, alpha: 1), grey = NSColor(srgbRed: 0.5, green: 0.5, blue: 0.5, alpha: 1)
+    // The average of these two would be olive.
+    let r = hue([(red, 0.6), (green, 0.4)])
+    #expect((r.h < 15 || r.h > 345) && r.s > 0.7)
+    // A small red mark on black is what people remember.
+    let mark = hue([(black, 0.85), (red, 0.15)])
+    #expect((mark.h < 15 || mark.h > 345) && mark.s > 0.7)
+    #expect(hue([(black, 0.5), (grey, 0.5)]).s < 0.1)
 }

@@ -10,7 +10,7 @@ struct IslandPane: View {
 
     private var layout: IslandLayout { music ? prefs.d.musicIsland : prefs.d.idleIsland }
     private func update(_ f: (inout IslandLayout) -> Void) {
-        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { if music { f(&prefs.d.musicIsland) } else { f(&prefs.d.idleIsland) } }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { prefs.change(tr("Island changed")) { if music { f(&$0.musicIsland) } else { f(&$0.idleIsland) } } }
     }
     private func place(_ i: IslandItem, _ z: IslandZone?, before o: IslandItem? = nil) {
         var fits = true

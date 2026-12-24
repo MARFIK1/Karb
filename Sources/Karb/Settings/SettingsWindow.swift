@@ -4,11 +4,12 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, island, modules, dashboard, live, drop, snap, shortcuts, focus, weather, translation, permissions, ai, code, about
+    case general, appearance, island, modules, dashboard, live, drop, snap, shortcuts, focus, weather, translation, permissions, ai, code, about
     var id: String { rawValue }
     var title: String {
         switch self {
         case .general: tr("General")
+        case .appearance: tr("Appearance")
         case .island: tr("Island")
         case .modules: tr("Modules")
         case .dashboard: tr("Dashboard")
@@ -29,6 +30,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .general: "gearshape"
+        case .appearance: "paintpalette"
         case .island: "capsule.inset.filled"
         case .modules: "square.stack.3d.up"
         case .dashboard: "square.grid.2x2"
@@ -54,17 +56,25 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     static func show(_ pane: SettingsPane? = nil) {
         if let pane { selection.pane = pane }
-        if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            w.title = tr("Karb Settings")
-            w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: Root(s: selection))
-            w.center()
-            window = w
-        }
+        if window == nil { window = make() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    static func make() -> NSWindow {
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 560), styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        w.title = tr("Karb Settings")
+        w.isReleasedWhenClosed = false
+        w.contentView = NSHostingView(rootView: Root(s: selection))
+        let bar = NSTitlebarAccessoryViewController(), undo = NSHostingView(rootView: UndoButton())
+        undo.frame.size = undo.fittingSize
+        bar.view = undo
+        bar.layoutAttribute = .right
+        w.addTitlebarAccessoryViewController(bar)
+        w.center()
+        return w
+    }
+    static var isKey: Bool { window?.isKeyWindow ?? false }
 
     private struct Root: View {
         @ObservedObject var s: Selection
@@ -94,6 +104,7 @@ struct PaneView: View {
         Form {
             switch pane {
             case .general: GeneralPane()
+            case .appearance: AppearancePane()
             case .island: IslandPane()
             case .modules: ModulesPane()
             case .dashboard: DashboardPane()
@@ -110,11 +121,16 @@ struct PaneView: View {
             case .about: AboutPane()
             }
         }.formStyle(.grouped)
+        // A section of its own, or it would open where the last one was scrolled to.
+        .id(pane)
     }
 
     @ViewBuilder private var live: some View {
         Section(tr("Activities")) {
-            Toggle(tr("Music"), isOn: $prefs.d.liveMedia)
+            Toggle(isOn: $prefs.d.liveMedia) {
+                Text(tr("Music"))
+                Text(tr("From Spotify, Apple Music and YouTube Music. Videos and streams stay hidden."))
+            }
             Toggle(isOn: $prefs.d.youtubeMusic) {
                 Text(tr("YouTube Music in the browser"))
                 Text(tr("macOS will ask for permission. Karb sends YouTube the id of the song to learn its title. Does not work in Firefox."))
@@ -180,18 +196,24 @@ struct PaneView: View {
     }
 }
 
-struct GeneralPane: View {
-    @ObservedObject private var prefs = Prefs.shared
+struct LoginToggle: View {
     @State private var login = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
+    var body: some View {
+        Toggle(tr("Launch at login"), isOn: Binding(get: { login }, set: { on in
+            do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginError = nil } catch { loginError = error.localizedDescription }
+            login = SMAppService.mainApp.status == .enabled
+        }))
+        if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
+    }
+}
+
+struct GeneralPane: View {
+    @ObservedObject private var prefs = Prefs.shared
     @State private var restart = false
     var body: some View {
         Section {
-            Toggle(tr("Launch at login"), isOn: Binding(get: { login }, set: { on in
-                do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }; loginError = nil } catch { loginError = error.localizedDescription }
-                login = SMAppService.mainApp.status == .enabled
-            }))
-            if let loginError { Text(loginError).font(.caption).foregroundStyle(.orange) }
+            LoginToggle()
             Picker(tr("Language"), selection: Binding(get: { prefs.d.language }, set: { l in
                 prefs.d.language = l
                 if l == "system" { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } else { UserDefaults.standard.set([l], forKey: "AppleLanguages") }
@@ -204,6 +226,10 @@ struct GeneralPane: View {
                 Text(tr("Programming tools"))
                 Text(tr("Adds Claude Code sessions and code reviews from GitHub and GitLab."))
             }
+            LabeledContent { Button(tr("Choose…")) { WelcomeWindow.show(fresh: false) } } label: {
+                Text(tr("Starter sets"))
+                Text(tr("Opens the welcome screen again. Karb asks before it replaces your layout."))
+            }
         }
         Section(tr("Opening")) {
             Toggle(tr("Open when the pointer is over the notch"), isOn: $prefs.d.openOnHover)
@@ -213,12 +239,6 @@ struct GeneralPane: View {
             Toggle(tr("Reopen the last used module"), isOn: $prefs.d.rememberLastModule)
             Toggle(tr("Trackpad feedback"), isOn: $prefs.d.haptics)
         }
-        Section(tr("Appearance")) {
-            ColorPicker(tr("Accent color"), selection: Binding(get: { prefs.accent }, set: { prefs.d.accentHex = $0.hexString }), supportsOpacity: false)
-            LabeledContent(tr("Width")) { Slider(value: $prefs.d.widthScale, in: 0.95...1.3) }
-            LabeledContent(tr("Move down")) { Slider(value: $prefs.d.verticalNudge, in: -5...10, step: 1); Text("\(Int(prefs.d.verticalNudge)) pt").monospacedDigit().frame(width: 40) }
-        }
-        AmbientSection()
         Section(tr("Screens")) {
             Picker(tr("Show the notch on"), selection: $prefs.d.screenMode) { Text(tr("Built-in display")).tag(ScreenMode.builtin); Text(tr("Main display")).tag(ScreenMode.main); Text(tr("All displays")).tag(ScreenMode.all) }
             LabeledContent(tr("Width on screens without a notch")) { Slider(value: $prefs.d.virtualNotchWidth, in: 120...260, step: 10) }
@@ -245,7 +265,7 @@ struct ModulesPane: View {
         // Swaps places with the neighbour in this list, which can leave modules out.
         let shown = prefs.availableModules, all = prefs.d.moduleOrder
         guard let i = shown.firstIndex(of: m), shown.indices.contains(i + d), let a = all.firstIndex(of: m), let b = all.firstIndex(of: shown[i + d]) else { return }
-        withAnimation { prefs.d.moduleOrder.swapAt(a, b) }
+        withAnimation { prefs.change(tr("Moved: %@", m.title)) { $0.moduleOrder.swapAt(a, b) } }
     }
 }
 
@@ -258,26 +278,33 @@ struct DashboardPane: View {
             Section(p.name) {
                 TextField(tr("Name"), text: $p.name)
                 Picker(tr("Icon"), selection: $p.icon) { ForEach(icons, id: \.self) { Image(systemName: $0).tag($0) } }
-                ForEach(0..<p.slots.count, id: \.self) { i in Picker(tr("Widget %d", i + 1), selection: $p.slots[i]) { ForEach(WidgetID.allCases) { Label($0.title, systemImage: $0.icon).tag($0) } } }
+                ForEach(0..<p.slots.count, id: \.self) { i in Picker(tr("Widget %d", i + 1), selection: Binding(get: { p.slots.indices.contains(i) ? p.slots[i] : .empty }, set: { w in setWidget(p.id, i, w) })) { ForEach(WidgetID.allCases) { Label($0.title, systemImage: $0.icon).tag($0) } } }
                 Toggle(tr("Switch on automatically"), isOn: $p.scheduled)
                 if p.scheduled { Stepper(tr("From %d:00", p.fromHour), value: $p.fromHour, in: 0...23); Stepper(tr("Until %d:00", p.toHour), value: $p.toHour, in: 0...23) }
-                if prefs.d.profiles.count > 1 { Button(tr("Delete profile"), role: .destructive) { let id = p.id; DispatchQueue.main.async { prefs.d.profiles.removeAll { $0.id == id } } } }
+                if prefs.d.profiles.count > 1 { Button(tr("Delete profile"), role: .destructive) { let id = p.id; let name = p.name; DispatchQueue.main.async { prefs.change(tr("Profile deleted: %@", name)) { $0.profiles.removeAll { $0.id == id } } } } }
             }
         }
         Section {
-            Button(tr("Add profile")) { prefs.d.profiles.append(DashProfile(name: tr("New profile"), icon: "star.fill", slots: [.events, .tasks, .weather, .media])) }
+            Button(tr("Add profile")) { prefs.change(tr("Profile added")) { $0.profiles.append(DashProfile(name: tr("New profile"), icon: "star.fill", slots: [.events, .tasks, .weather, .media])) } }
             Toggle(tr("Hide widget titles"), isOn: $prefs.d.hideWidgetHeaders)
         }
-        Section(tr("Launcher")) {
-            ForEach(prefs.d.launcherItems, id: \.self) { p in HStack { Image(nsImage: NSWorkspace.shared.icon(forFile: p)).resizable().frame(width: 18, height: 18); Text(FileManager.default.displayName(atPath: p)); Spacer(); Button { prefs.d.launcherItems.removeAll { $0 == p } } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).accessibilityLabel(tr("Delete")) } }
-            Button(tr("Add apps, folders or files…")) {
-                let o = NSOpenPanel()
-                o.allowsMultipleSelection = true; o.canChooseDirectories = true; o.canChooseFiles = true; o.directoryURL = URL(fileURLWithPath: "/Applications")
-                if o.runModal() == .OK { for u in o.urls where !prefs.d.launcherItems.contains(u.path) { prefs.d.launcherItems.append(u.path) } }
-            }
+        Section(tr("Apps")) {
+            let apps = Launcher.items
+            ForEach(apps, id: \.self) { p in HStack {
+                Image(nsImage: Launcher.icon(p)).resizable().frame(width: 18, height: 18)
+                Text(Launcher.name(p)); Spacer()
+                if apps.count > 1 { Button { Launcher.remove(p) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless).accessibilityLabel(tr("Remove %@", Launcher.name(p))) }
+            } }
+            Button(tr("Add apps, folders or files…")) { Launcher.pick() }
         }
         Section(tr("Shortcuts")) { ForEach(sc.all, id: \.self) { n in Toggle(n, isOn: Binding(get: { prefs.d.shortcutItems.contains(n) }, set: { on in if on { prefs.d.shortcutItems.append(n) } else { prefs.d.shortcutItems.removeAll { $0 == n } } })) } }
             .onAppear { sc.load() }
+    }
+    private func setWidget(_ id: UUID, _ i: Int, _ w: WidgetID) {
+        prefs.change(tr("Changed to: %@", w.title)) { d in
+            guard let at = d.profiles.firstIndex(where: { $0.id == id }), d.profiles[at].slots.indices.contains(i) else { return }
+            d.profiles[at].slots[i] = w
+        }
     }
 }
 
@@ -405,38 +432,6 @@ struct AboutPane: View {
             LabeledContent("Karb", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
             Text(tr("A free, open source control center for the notch. No account, no tracking, no trial."))
             Button(tr("Show data folder")) { NSWorkspace.shared.open(Store.dir) }
-        }
-    }
-}
-
-struct AmbientSection: View {
-    @ObservedObject private var prefs = Prefs.shared
-    @ObservedObject private var ambient = AmbientColorService.shared
-    var body: some View {
-        Section {
-            Picker(tr("Color around the notch"), selection: $prefs.d.frameMode) {
-                Text(tr("From things held at it")).tag(FrameMode.live)
-                Text(tr("Last saved color")).tag(FrameMode.saved)
-                Text(tr("None, all black")).tag(FrameMode.off)
-            }
-            if ambient.available == false { Text(tr("This Mac has no color sensor that Karb can read.")).font(.caption).foregroundStyle(.orange) }
-            if prefs.d.frameMode == .live {
-                Picker(tr("Keep the color"), selection: $prefs.d.liveKeep) {
-                    Text(tr("10 seconds")).tag(10)
-                    Text(tr("1 minute")).tag(60)
-                    Text(tr("10 minutes")).tag(600)
-                    Text(tr("Until the next one")).tag(0)
-                }
-                Toggle(tr("Light things up with the screen when needed"), isOn: $prefs.d.ambientLight)
-            }
-            if prefs.d.frameMode != .off {
-                LabeledContent(tr("Read a color with the sensor")) { Button(tr("Scan a color")) { ColorScan.shared.start() }.disabled(ambient.available == false) }
-            }
-            if prefs.d.frameMode == .saved {
-                ColorPicker(tr("Saved color"), selection: Binding(get: { prefs.d.frameColor.isEmpty ? .black : Color(hex: prefs.d.frameColor) }, set: { ambient.pick($0) }), supportsOpacity: false)
-            }
-        } footer: {
-            Text(tr("Hold a phone or anything colorful at the camera for a second. Karb reads the True Tone light sensor, not the camera. When it is dark, scan instead: the screen lights the object for up to 10 seconds."))
         }
     }
 }

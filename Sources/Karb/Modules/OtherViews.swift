@@ -30,11 +30,20 @@ struct ModuleView: View {
 
 let palette: [Color] = [Color(hex: "#FF8A4C"), Color(hex: "#4C9BFF"), Color(hex: "#4CD08A"), Color(hex: "#C77DFF"), Color(hex: "#FFD24C"), Color(hex: "#FF5C7A"), Color(hex: "#5CE1E6"), .gray]
 
+/// Some modules collect nothing while they are out of the bar, so opening one from "…" says so.
+struct AsleepState: View {
+    let module: ModuleID
+    var body: some View {
+        EmptyState(icon: module.icon, text: tr("%@ works only while it is in the bar.", module.title), button: tr("Add to the bar")) { Prefs.shared.setModule(module, on: true) }
+    }
+}
+
 struct ScreenTimeModule: View {
     @ObservedObject private var s = ScreenTimeService.shared
     @ObservedObject private var prefs = Prefs.shared
     var body: some View {
-        if s.apps.isEmpty { EmptyState(icon: "hourglass", text: prefs.d.screenTimeOn ? tr("Counting has started. Come back in a minute.") : tr("Screen Time is turned off in Settings.")) } else {
+        if prefs.d.screenTimeOn, !prefs.countsScreenTime { AsleepState(module: .screenTime) }
+        else if s.apps.isEmpty { EmptyState(icon: "hourglass", text: prefs.d.screenTimeOn ? tr("Counting has started. Come back in a minute.") : tr("Screen Time is turned off in Settings.")) } else {
             let cats = Array(s.categories.prefix(8))
             HStack(alignment: .top, spacing: 20) {
                 VStack(spacing: 8) {
@@ -224,10 +233,12 @@ struct WeatherModule: View {
 
 struct NotificationsModule: View {
     @ObservedObject private var n = NotificationsService.shared
+    @ObservedObject private var prefs = Prefs.shared
     @State private var trusted = AX.trusted || Demo.active
     var body: some View {
         Group {
-            if !trusted { EmptyState(icon: "bell.badge", text: tr("To collect notifications here, Karb needs Accessibility access. It reads banners only while they are on screen."), button: tr("Allow in System Settings")) { AX.prompt() } }
+            if !prefs.isOn(.notifications) { AsleepState(module: .notifications) }
+            else if !trusted { EmptyState(icon: "bell.badge", text: tr("To collect notifications here, Karb needs Accessibility access. It reads banners only while they are on screen."), button: tr("Allow in System Settings")) { AX.prompt() } }
             else if n.items.isEmpty { EmptyState(icon: "bell", text: tr("No notifications yet. New ones will appear here.")) }
             else {
                 VStack(spacing: 6) {
@@ -289,8 +300,10 @@ struct AICodingModule: View {
 
 struct CodeHostingModule: View {
     @ObservedObject private var c = CodeHosting.shared
+    @ObservedObject private var prefs = Prefs.shared
     var body: some View {
-        if !c.configured { EmptyState(icon: "arrow.triangle.pull", text: tr("See pull requests that wait for your review. Add a GitHub or GitLab token in Settings."), button: tr("Open Settings")) { SettingsWindow.show(.code) } } else {
+        if !prefs.isOn(.codeHosting) { AsleepState(module: .codeHosting) }
+        else if !c.configured { EmptyState(icon: "arrow.triangle.pull", text: tr("See pull requests that wait for your review. Add a GitHub or GitLab token in Settings."), button: tr("Open Settings")) { SettingsWindow.show(.code) } } else {
             VStack(spacing: 6) {
                 HStack { Text(tr("%d waiting for you", c.items.filter { !$0.mine }.count)).dim(); if let e = c.error { Text(e).font(.system(size: 10)).foregroundStyle(.orange).lineLimit(1) }; Spacer(); IconButton(icon: "arrow.clockwise", active: c.loading, help: tr("Refresh")) { Task { await c.refresh() } } }
                 if c.items.isEmpty { EmptyState(icon: "checkmark.seal", text: tr("Nothing to review.")) } else {

@@ -30,6 +30,8 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 ![Customizing the open notch](docs/customize.png)
 
+- **First start:** pick a set (Music, Work and study or Minimal) and Karb shows only its modules. The rest wait under "…" in the
+  open notch. Settings → General → Starter sets opens this choice again.
 - **Island:** Settings → Island. Drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
   to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
 - **Open notch:** click the sliders icon. Drag widgets and module icons into a new order, change, add or remove them.
@@ -40,13 +42,16 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
   you turn it on in Settings → Live strip, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
   other browsers based on Chromium, not in Firefox.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen.
-- **Profiles, accent color, frame color, shortcuts, drop actions** and more are in Settings.
+- **Undo:** the last 20 changes to the layout can be taken back, in the open notch or with ⌘Z in Settings.
+- **Colors:** Settings → Appearance has ready-made colors and a frame around the notch: none, the same color, one that follows the
+  cover of the song, or your own.
+- **Profiles, shortcuts, drop actions** and more are in Settings.
 
 ## What it does
 
 | Area | Features |
 | --- | --- |
-| Dashboard | One to five widgets per profile, profiles that switch by time of day, launcher, Shortcuts, quick toggles, sleep timer, mirror |
+| Dashboard | One to five widgets per profile, profiles that switch by time of day, your apps, quick actions (screenshot, Downloads, dark mode, stay awake, mute, sleep timer), Shortcuts, mirror |
 | Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
@@ -108,8 +113,8 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Hold something colorful at the camera for a second and the notch takes its color. Karb reads the True Tone light sensor for
 this, not the camera, and stores nothing. In a dark room choose "Scan a color" from the notch's right-click menu: the screen
-then lights the object for a few seconds. In Settings you can also let the screen light things up by itself. Settings → General has three modes: live, the last saved color
-(which you can also pick by hand), or all black.
+then lights the object for a few seconds. In Settings you can also let the screen light things up by itself. This is one of the frames
+in Settings → Appearance and is off until you choose it.
 
 These private parts of macOS are used: SkyLight to show the music card above the lock screen and to notice full-screen apps, IOKit's HID events for the
 light sensor, DisplayServices for brightness, and MediaRemote for what is playing,

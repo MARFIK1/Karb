@@ -45,12 +45,12 @@ struct EventItem: Identifiable, Equatable {
 
     func requestEvents() {
         if denied { openPrivacyPane("Privacy_Calendars"); return }
-        Task { _ = try? await store.requestFullAccessToEvents(); updateAccess(); reload() }
+        Task { await AfterAsking.run { _ = try? await store.requestFullAccessToEvents() }; updateAccess(); reload() }
     }
 
     func requestReminders() async -> Bool {
         if EKEventStore.authorizationStatus(for: .reminder) == .denied { openPrivacyPane("Privacy_Reminders"); return false }
-        _ = try? await store.requestFullAccessToReminders()
+        await AfterAsking.run { _ = try? await store.requestFullAccessToReminders() }
         updateAccess()
         return remindersAccess
     }

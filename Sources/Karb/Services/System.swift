@@ -357,7 +357,7 @@ struct BTDevice: Identifiable, Equatable {
     static let shared = QuickToggles()
     @Published var awake = false
     @Published var muted = AudioDevices.isMuted(input: false)
-    @Published var micMuted = AudioDevices.isMuted(input: true)
+    @Published var dark = false
     @Published var sleepAt: Date?
     private var assertion: IOPMAssertionID = 0
     private var sleepTimer: Timer?
@@ -368,9 +368,7 @@ struct BTDevice: Identifiable, Equatable {
         }
     }
     func toggleMute() { AudioDevices.setMuted(!AudioDevices.isMuted(input: false), input: false); muted = AudioDevices.isMuted(input: false) }
-    func toggleMic() { AudioDevices.setMuted(!AudioDevices.isMuted(input: true), input: true); micMuted = AudioDevices.isMuted(input: true) }
     func toggleDark() { Task { await Shell.appleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode") } }
-    func displaySleep() { Task { await Shell.run("/usr/bin/pmset", ["displaysleepnow"]) } }
     func setSleep(minutes: Int?) {
         sleepTimer?.invalidate()
         guard let minutes else { sleepAt = nil; return }
@@ -379,7 +377,7 @@ struct BTDevice: Identifiable, Equatable {
             Task { @MainActor in self?.sleepAt = nil; await Shell.run("/usr/bin/pmset", ["sleepnow"]) }
         }
     }
-    func refresh() { muted = AudioDevices.isMuted(input: false); micMuted = AudioDevices.isMuted(input: true) }
+    func refresh() { muted = AudioDevices.isMuted(input: false); dark = !Demo.active && UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
 }
 
 @MainActor final class ShortcutsService: ObservableObject {

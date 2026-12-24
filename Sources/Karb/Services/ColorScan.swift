@@ -97,8 +97,8 @@ struct CoverSense {
 
     func start(before light: ScanSense.Reading = (0, 0, 0), seconds: Double = ColorScan.seconds, quiet: Bool = false) {
         guard !active, !Demo.active, let screen = NSScreen.screens.first(where: \.isBuiltin) else { return }
-        // Asking for a scan while colours are off means wanting one.
-        if Prefs.shared.d.frameMode == .off { Prefs.shared.d.frameMode = .saved }
+        // Asking for a scan means wanting that colour, so the modes that would not keep it give way.
+        if ![.live, .saved].contains(Prefs.shared.d.frameMode) { Prefs.shared.d.frameMode = .saved }
         AmbientColorService.shared.listen(true)
         guard AmbientColorService.shared.available == true else { return }
         display = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID ?? CGMainDisplayID()

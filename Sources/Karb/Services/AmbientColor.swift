@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import IOKit
 import SwiftUI
 
@@ -115,15 +116,33 @@ struct ColorSense {
     nonisolated private static let eventType = function("IOHIDEventGetType", EventType.self)
     nonisolated private static let value = function("IOHIDEventGetFloatValue", Value.self)
 
+    private var bag: Set<AnyCancellable> = []
+    private var last: FrameMode?
+
+    /// Keeps the frame up to date with the settings and with the music.
+    func follow() {
+        Prefs.shared.$d.map(\.frameMode).removeDuplicates().receive(on: RunLoop.main).sink { [weak self] in self?.apply($0) }.store(in: &bag)
+        Prefs.shared.$d.map(\.accentHex).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.refresh(.accent) }.store(in: &bag)
+        // Between two songs players report a short pause, which should not make the frame blink.
+        let m = MediaService.shared
+        m.$playing.removeDuplicates().map { _ in () }.merge(with: m.$tint.map { _ in () }).debounce(for: .milliseconds(500), scheduler: RunLoop.main)
+            .sink { [weak self] in self?.refresh(.cover) }.store(in: &bag)
+    }
+    private func refresh(_ m: FrameMode) { if Prefs.shared.d.frameMode == m { apply(m) } }
+
     func apply(_ mode: FrameMode) {
         listen(mode == .live)
         reset?.cancel()
         let saved = Prefs.shared.d.frameColor
         switch mode {
         case .off: set(nil)
+        case .accent: set(Prefs.shared.accent)
+        case .cover: set(MediaService.shared.playing ? MediaService.shared.tint : nil)
         case .saved: set(saved.isEmpty ? nil : Color(hex: saved))
-        case .live: if color != nil { expire() }
+        // Only a colour that was held or picked stays for its time.
+        case .live: if last == .accent || last == .cover { set(nil) } else if color != nil { expire() }
         }
+        last = mode
     }
     func listen(_ on: Bool) { on ? start() : stop() }
 
@@ -178,10 +197,14 @@ struct ColorSense {
         set(c)
     }
 
-    /// Back to black. In the saved mode this also forgets the colour.
+    /// Back to black. This forgets the user's own colour, and turns off the modes that would bring one back by themselves.
     func clear() {
         reset?.cancel()
-        if Prefs.shared.d.frameMode == .saved, !Demo.active { Prefs.shared.d.frameColor = "" }
+        switch Prefs.shared.d.frameMode {
+        case .saved: if !Demo.active { Prefs.shared.d.frameColor = "" }
+        case .accent, .cover: Prefs.shared.d.frameMode = .off
+        case .live, .off: break
+        }
         set(nil)
     }
 

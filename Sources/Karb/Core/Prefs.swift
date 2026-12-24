@@ -17,8 +17,9 @@ struct KeyCombo: Codable, Equatable {
     var label: String
 }
 
-/// The colour around the island: taken from whatever is held at the notch, the last saved one, or none.
-enum FrameMode: String, Codable, CaseIterable { case live, saved, off }
+/// The colour around the island: the same as the accent, from the cover of the playing song, one of the user's own,
+/// taken from whatever is held at the notch, or none.
+enum FrameMode: String, Codable, CaseIterable { case off, accent, cover, saved, live }
 enum ScreenMode: String, Codable, CaseIterable { case builtin, main, all }
 enum TranslateProvider: String, Codable, CaseIterable { case apple, ollama, openai }
 
@@ -39,8 +40,8 @@ struct PrefsData: Codable {
     var hideOverVideo = true
     var screenMode: ScreenMode = .builtin
     var accentHex = "#FF8A4C"
-    var frameMode = FrameMode.live
-    /// The last colour that was read or picked; empty when there is none.
+    var frameMode = FrameMode.cover
+    /// The last colour that was read or picked for the frame; empty when there is none.
     var frameColor = ""
     /// Light the object with the screen when something covers the sensor in a lit room.
     var ambientLight = false
@@ -157,12 +158,17 @@ struct PrefsData: Codable {
 @MainActor final class Prefs: ObservableObject {
     static let shared = Prefs()
     private let key = "prefs.v1"
+    /// Sample data and tests start from the defaults and leave nothing behind for the next run.
+    private static let onDisk = !Demo.active && ProcessInfo.processInfo.environment["KARB_DATA_DIR"] == nil
 
     @Published var d: PrefsData { didSet { scheduleSave() } }
     private var saveTask: Task<Void, Never>?
+    /// Nothing had been saved when Karb started, so this is its first run here.
+    let fresh: Bool
 
     private init() {
-        d = Demo.active ? PrefsData() : Self.load(key: key)
+        fresh = Self.onDisk && UserDefaults.standard.object(forKey: key) == nil
+        d = Self.onDisk ? Self.load(key: key) : PrefsData()
     }
 
     private static func load(key: String) -> PrefsData {
@@ -172,7 +178,7 @@ struct PrefsData: Codable {
     }
 
     private func scheduleSave() {
-        guard !Demo.active else { return }
+        guard Self.onDisk else { return }
         saveTask?.cancel()
         saveTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(300))
@@ -182,13 +188,15 @@ struct PrefsData: Codable {
     }
 
     func saveNow() {
-        guard !Demo.active, let raw = try? JSONEncoder().encode(d) else { return }
+        guard Self.onDisk, let raw = try? JSONEncoder().encode(d) else { return }
         UserDefaults.standard.set(raw, forKey: key)
     }
 
     /// Everything there is to choose from, hidden or not.
     var availableModules: [ModuleID] { d.moduleOrder.filter { d.developerMode || !$0.forDevelopers } }
     var enabledModules: [ModuleID] { d.moduleOrder.filter(isOn) }
+    /// Left out of the bar, but still one click away under "…".
+    var hiddenModules: [ModuleID] { availableModules.filter { !isOn($0) } }
     func isOn(_ m: ModuleID) -> Bool { !d.disabledModules.contains(m) && (d.developerMode || !m.forDevelopers) }
     func setDeveloperMode(_ on: Bool) {
         d.developerMode = on
@@ -201,20 +209,30 @@ struct PrefsData: Codable {
     var countsScreenTime: Bool { d.screenTimeOn && (isOn(.screenTime) || d.profiles.contains { $0.slots.contains(.screenTime) }) }
     var accent: Color { Color(hex: d.accentHex) }
 
-    func editSlots(_ f: (inout [WidgetID]) -> Void) {
+    /// Changes the layout in a way that can be undone. `what` tells the user what happened.
+    func change(_ what: String, _ f: (inout PrefsData) -> Void) {
+        let before = LayoutHistory.State(d)
+        var next = d
+        f(&next)
+        d = next
+        LayoutHistory.shared.record(what, before, LayoutHistory.State(next))
+    }
+    func editSlots(_ what: String, _ f: (inout [WidgetID]) -> Void) {
         guard !d.profiles.isEmpty else { return }
-        f(&d.profiles[d.profiles.firstIndex { $0.id == d.activeProfile } ?? 0].slots)
+        change(what) { d in f(&d.profiles[d.profiles.firstIndex { $0.id == d.activeProfile } ?? 0].slots) }
     }
     /// Moves a visible module to another visible position; hidden ones keep their places around it.
     func moveModule(_ from: Int, _ to: Int) {
         var shown = enabledModules
         guard shown.indices.contains(from), shown.indices.contains(to), from != to else { return }
-        shown.insert(shown.remove(at: from), at: to)
+        let m = shown.remove(at: from)
+        shown.insert(m, at: to)
         var next = shown.makeIterator()
-        d.moduleOrder = d.moduleOrder.map { isOn($0) ? next.next()! : $0 }
+        let order = d.moduleOrder.map { isOn($0) ? next.next()! : $0 }
+        change(tr("Moved: %@", m.title)) { $0.moduleOrder = order }
     }
     func setModule(_ m: ModuleID, on: Bool) {
-        if on { d.disabledModules.removeAll { $0 == m } } else if enabledModules.count > 1, isOn(m) { d.disabledModules.append(m) }
+        if on { change(tr("Added: %@", m.title)) { $0.disabledModules.removeAll { $0 == m } } } else if enabledModules.count > 1, isOn(m) { change(tr("Hidden: %@", m.title)) { $0.disabledModules.append(m) } }
     }
 
     var currentProfile: DashProfile {

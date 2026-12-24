@@ -63,8 +63,7 @@ enum ModuleID: String, Codable, CaseIterable, Identifiable {
     /// Height of the module's content area inside the expanded notch.
     var contentHeight: CGFloat {
         switch self {
-        case .dashboard: 142
-        case .media, .pomodoro, .dayProgress, .shelf, .bluetooth, .system: 150
+        case .dashboard, .media, .pomodoro, .dayProgress, .shelf, .bluetooth, .system: 150
         case .health, .weather: 176
         case .calendar, .todo, .notes, .screenTime, .notifications, .aiCoding, .codeHosting, .translation: 236
         }
@@ -84,8 +83,8 @@ enum WidgetID: String, Codable, CaseIterable, Identifiable {
         case .events: tr("Events")
         case .tasks: tr("Tasks")
         case .note: tr("Quick note")
-        case .launcher: tr("Launcher")
-        case .toggles: tr("Quick toggles")
+        case .launcher: tr("Apps")
+        case .toggles: tr("Quick actions")
         case .shortcuts: tr("Shortcuts")
         case .dayProgress: tr("Day Progress")
         case .screenTime: tr("Screen Time")

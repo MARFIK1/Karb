@@ -8,34 +8,135 @@ struct DashboardModule: View {
     static let most = 5
 
     var body: some View {
-        let slots = prefs.currentProfile.slots
-        GeometryReader { g in
-            let step = (g.size.width + 10) / CGFloat(max(slots.count, 1))
-            HStack(spacing: 10) {
-                ForEach(Array(slots.enumerated()), id: \.offset) { i, w in
-                    WidgetCard(widget: w).allowsHitTesting(!vm.arranging)
-                        .overlay { if vm.arranging { tools(i, w, slots.count) } }
-                        .frame(width: max(step - 10, 0), height: g.size.height)
-                        .reorderable(vm.arranging, i, slots.count, step: step, $drag) { from, to in prefs.editSlots { $0.insert($0.remove(at: from), at: to) } }
-                }
+        ZStack {
+            switch vm.picking {
+            case .widget(let pick): WidgetPicker(pick: pick).transition(.opacity)
+            case .app: AppPicker(search: vm.search).transition(.opacity)
+            case nil: cards.transition(.opacity)
             }
         }.padding(.vertical, 6)
     }
 
-    private func tools(_ i: Int, _ w: WidgetID, _ count: Int) -> some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(0.88))
-            RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(prefs.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
-            VStack(spacing: 9) {
-                Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7))
-                Menu { ForEach(WidgetID.allCases) { n in Button { prefs.editSlots { $0[i] = n } } label: { Label(n.title, systemImage: n.icon) } } } label: { Text(w.title).font(.system(size: 12, weight: .semibold)) }
-                    .menuStyle(.borderlessButton).fixedSize().accessibilityLabel(tr("Change %@", w.title))
-                HStack(spacing: 8) {
-                    if count > 1 { IconButton(icon: "minus", help: tr("Remove")) { withAnimation { prefs.editSlots { _ = $0.remove(at: i) } } } }
-                    if count < Self.most { IconButton(icon: "plus", help: tr("Add a widget")) { withAnimation { prefs.editSlots { $0.insert(.empty, at: i + 1) } } } }
+    private var cards: some View {
+        let slots = prefs.currentProfile.slots
+        return GeometryReader { g in
+            let step = (g.size.width + 10) / CGFloat(max(slots.count, 1))
+            HStack(spacing: 10) {
+                ForEach(Array(slots.enumerated()), id: \.offset) { i, w in
+                    WidgetCard(widget: w).allowsHitTesting(!vm.arranging)
+                        .overlay { if vm.arranging { tools(i, w, slots.count, step) } }
+                        .frame(width: max(step - 10, 0), height: g.size.height)
+                        // The Apps widget has things to drag inside, so only its top row moves it.
+                        .reorderable(vm.arranging && w != .launcher, i, slots.count, step: step, $drag, move: move)
                 }
             }
+        }
+    }
+
+    private func move(_ from: Int, _ to: Int) {
+        prefs.editSlots(tr("Moved: %@", prefs.currentProfile.slots[from].title)) { $0.insert($0.remove(at: from), at: to) }
+    }
+
+    private func tools(_ i: Int, _ w: WidgetID, _ count: Int, _ step: CGFloat) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 16, style: .continuous).fill(.black.opacity(w == .launcher ? 1 : 0.88))
+            RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(prefs.accent.opacity(0.8), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+            if w == .launcher {
+                VStack(spacing: 7) {
+                    HStack(spacing: 6) { grip; picker(i, w); Spacer(minLength: 0); buttons(i, w, count) }.frame(height: 18).contentShape(Rectangle())
+                        .highPriorityGesture(rowDrag(i, count, step: step, $drag, move: move))
+                    LauncherWidget(editing: true)
+                }.padding(11)
+            } else { VStack(spacing: 9) { grip; picker(i, w); HStack(spacing: 8) { buttons(i, w, count) } } }
         }.contentShape(Rectangle())
+    }
+    private var grip: some View { Image(systemName: "line.3.horizontal").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.7)) }
+    private func picker(_ i: Int, _ w: WidgetID) -> some View {
+        Button { vm.pick(.widget(WidgetPick(slot: i, adding: false))) } label: {
+            HStack(spacing: 4) { Text(w.title).font(.system(size: 12, weight: .semibold)).lineLimit(1); Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)) }
+                .foregroundStyle(prefs.accent).padding(.vertical, 3).contentShape(Rectangle())
+        }.buttonStyle(.plain).fixedSize().accessibilityLabel(tr("Change %@", w.title))
+    }
+    @ViewBuilder private func buttons(_ i: Int, _ w: WidgetID, _ count: Int) -> some View {
+        if count > 1 { IconButton(icon: "minus", help: tr("Remove")) { withAnimation { prefs.editSlots(tr("Removed: %@", w.title)) { _ = $0.remove(at: i) } } } }
+        if count < Self.most {
+            IconButton(icon: "plus", help: tr("Add a widget")) { vm.pick(.widget(WidgetPick(slot: i, adding: true))) }
+        }
+    }
+}
+
+/// What the list of widgets was opened for: a new widget after this one, or another one in its place.
+struct WidgetPick: Equatable {
+    var slot: Int
+    var adding: Bool
+
+    @MainActor var title: String {
+        let slots = Prefs.shared.currentProfile.slots
+        return adding || !slots.indices.contains(slot) ? tr("Add a widget") : tr("Change %@", slots[slot].title)
+    }
+
+    @MainActor func apply(_ w: WidgetID) {
+        Prefs.shared.editSlots(adding ? tr("Added: %@", w.title) : tr("Changed to: %@", w.title)) { s in
+            if adding { s.insert(w, at: min(slot + 1, s.count)) } else if s.indices.contains(slot) { s[slot] = w }
+        }
+    }
+}
+
+/// All widgets at once, in place of the dashboard. It is not a menu: in a menu opened from the notch macOS moves the
+/// highlight only now and then, so it trails far behind the pointer.
+struct WidgetPicker: View {
+    let pick: WidgetPick
+    @EnvironmentObject private var vm: NotchVM
+    @ObservedObject private var prefs = Prefs.shared
+    @State private var over: Int?
+    static let all = WidgetID.allCases.filter { $0 != .empty }
+    static let columns = 5
+    static var rows: Int { (all.count + columns - 1) / columns }
+
+    /// The cells touch each other, so the highlight never goes out between two of them.
+    static func index(at p: CGPoint, in size: CGSize) -> Int? {
+        guard size.width > 0, size.height > 0, CGRect(origin: .zero, size: size).contains(p) else { return nil }
+        let i = Int(p.y / size.height * CGFloat(rows)) * columns + Int(p.x / size.width * CGFloat(columns))
+        return all.indices.contains(i) ? i : nil
+    }
+
+    var body: some View {
+        let used = Set(prefs.currentProfile.slots)
+        GeometryReader { g in
+            VStack(spacing: 0) {
+                ForEach(0..<Self.rows, id: \.self) { r in
+                    HStack(spacing: 0) {
+                        ForEach(0..<Self.columns, id: \.self) { c in
+                            let i = r * Self.columns + c
+                            if i < Self.all.count { tile(Self.all[i], on: over == i, used: used.contains(Self.all[i])) } else { Color.clear }
+                        }
+                    }
+                }
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover { phase in
+                let i: Int? = if case .active(let p) = phase { Self.index(at: p, in: g.size) } else { nil }
+                if i != over { over = i }
+            }
+        }
+    }
+
+    private func tile(_ w: WidgetID, on: Bool, used: Bool) -> some View {
+        Button { withAnimation(.spring(response: 0.3, dampingFraction: 0.85)) { pick.apply(w); vm.picking = nil } } label: {
+            HStack(spacing: 7) {
+                (on ? Color.black : prefs.accent).frame(width: 22, height: 20).mask { Image(systemName: w.icon).font(.system(size: 13, weight: .medium)) }
+                Text(w.title).font(.system(size: 11.5, weight: .medium)).foregroundStyle(on ? .black : .white).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 0)
+                if used { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(on ? .black.opacity(0.7) : .white.opacity(0.5)) }
+            }
+            .padding(.horizontal, 9)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(on ? prefs.accent : .white.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .padding(3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(w.title).accessibilityAddTraits(used ? .isSelected : [])
     }
 }
 
@@ -55,14 +156,18 @@ extension View {
             .zIndex(d?.from == i ? 1 : 0)
             .animation(d == nil || d?.from == i ? nil : .spring(response: 0.28, dampingFraction: 0.85), value: x)
             // A higher priority than the button underneath, so letting go of a dragged icon does not click it.
-            .highPriorityGesture(DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
-                .onChanged { drag.wrappedValue = RowDrag(from: i, dx: $0.translation.width) }
-                .onEnded { v in
-                    let to = RowDrag(from: i, dx: v.translation.width).target(count, step)
-                    drag.wrappedValue = nil
-                    if to != i { move(i, to) }
-                }, including: on ? .all : .subviews)
+            .highPriorityGesture(rowDrag(i, count, step: step, drag, move: move), including: on ? .all : .subviews)
     }
+}
+
+@MainActor func rowDrag(_ i: Int, _ count: Int, step: CGFloat, _ drag: Binding<RowDrag?>, move: @escaping (Int, Int) -> Void) -> some Gesture {
+    DragGesture(minimumDistance: 4, coordinateSpace: .named("root"))
+        .onChanged { drag.wrappedValue = RowDrag(from: i, dx: $0.translation.width) }
+        .onEnded { v in
+            let to = RowDrag(from: i, dx: v.translation.width).target(count, step)
+            drag.wrappedValue = nil
+            if to != i { move(i, to) }
+        }
 }
 
 struct WidgetCard: View {
@@ -172,47 +277,6 @@ struct TasksWidget: View {
 struct NoteWidget: View {
     @ObservedObject private var s = NotesStore.shared
     var body: some View { TextEditor(text: s.current).font(.system(size: 11.5)).foregroundStyle(.white).scrollContentBackground(.hidden).padding(.horizontal, -5) }
-}
-
-struct LauncherWidget: View {
-    @ObservedObject private var prefs = Prefs.shared
-    private var items: [String] {
-        if !prefs.d.launcherItems.isEmpty { return prefs.d.launcherItems }
-        return ["/System/Library/CoreServices/Finder.app", "/Applications/Safari.app", "/System/Applications/Mail.app", "/System/Applications/Calendar.app", "/System/Applications/Notes.app", "/System/Applications/System Settings.app"].filter { FileManager.default.fileExists(atPath: $0) }
-    }
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 4), spacing: 7) {
-            ForEach(items.prefix(8), id: \.self) { p in
-                Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Image(nsImage: NSWorkspace.shared.icon(forFile: p)).resizable().frame(width: 32, height: 32) }
-                    .buttonStyle(.plain).help(FileManager.default.displayName(atPath: p))
-            }
-        }
-    }
-}
-
-struct TogglesWidget: View {
-    @ObservedObject private var q = QuickToggles.shared
-    var body: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 7) {
-            toggle("cup.and.saucer.fill", q.awake, tr("Keep awake")) { q.toggleAwake() }
-            toggle("circle.lefthalf.filled", false, tr("Dark or light mode")) { q.toggleDark() }
-            toggle(q.muted ? "speaker.slash.fill" : "speaker.wave.2.fill", q.muted, tr("Mute sound")) { q.toggleMute() }
-            toggle(q.micMuted ? "mic.slash.fill" : "mic.fill", q.micMuted, tr("Mute microphone")) { q.toggleMic() }
-            toggle("display", false, tr("Turn the display off")) { q.displaySleep() }
-            Menu {
-                ForEach([15, 30, 60, 120], id: \.self) { m in Button(durationText(Double(m) * 60)) { q.setSleep(minutes: m) } }
-                if q.sleepAt != nil { Button(tr("Cancel sleep timer")) { q.setSleep(minutes: nil) } }
-            } label: { ToggleFace(icon: "moon.zzz.fill", on: q.sleepAt != nil) }
-                .menuStyle(.button).buttonStyle(.plain).help(q.sleepAt.map { tr("Sleeps at %@", $0.clock) } ?? tr("Sleep timer"))
-        }.onAppear { q.refresh() }
-    }
-    private func toggle(_ i: String, _ on: Bool, _ h: String, _ a: @escaping () -> Void) -> some View { Button(action: a) { ToggleFace(icon: i, on: on) }.buttonStyle(.plain).help(h).accessibilityLabel(h) }
-}
-
-struct ToggleFace: View {
-    let icon: String, on: Bool
-    @ObservedObject private var prefs = Prefs.shared
-    var body: some View { Image(systemName: icon).font(.system(size: 13, weight: .medium)).foregroundStyle(on ? .black : .white).frame(maxWidth: .infinity).frame(height: 36).background(on ? prefs.accent : .white.opacity(0.1), in: RoundedRectangle(cornerRadius: 10)).contentShape(Rectangle()) }
 }
 
 struct ShortcutsWidget: View {

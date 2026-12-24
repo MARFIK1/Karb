@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 
 /// Sample data for screenshots; in this mode nothing is read from or written to the user's data.
@@ -28,7 +27,6 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem?
     private var scheduleTimer: Timer?
-    private var ambient: AnyCancellable?
 
     func applicationDidFinishLaunching(_ n: Notification) {
         installEditMenu()
@@ -41,6 +39,8 @@ import SwiftUI
             // A second copy would draw a second notch on top of the first.
             let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "-").filter { $0 != .current }
             if !others.isEmpty { NSApp.terminate(nil); return }
+            // Set before anything starts, so closing the welcome window at once also leaves a tidy bar.
+            if Prefs.shared.fresh { StarterSet.work.apply(to: &Prefs.shared.d, fresh: true) }
             startServices()
         }
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -50,10 +50,11 @@ import SwiftUI
         s.menu = m
         item = s
         NotchManager.shared.start()
+        if Prefs.shared.fresh { WelcomeWindow.show(fresh: true) }
     }
 
     /// Opening Karb again while it runs would otherwise seem to do nothing.
-    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { SettingsWindow.show(); return false }
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { if !WelcomeWindow.raise() { SettingsWindow.show() }; return false }
 
     private func startServices() {
         CalendarService.shared.start(); TodoStore.shared.start(); NotesStore.shared.start(); ShelfStore.shared.start()
@@ -86,7 +87,7 @@ import SwiftUI
         permissions.onAsk = { _ in if Prefs.shared.d.aiSound { NSSound(named: "Ping")?.play() } }
         permissions.start()
         LockScreenMusic.shared.start()
-        ambient = Prefs.shared.$d.map(\.frameMode).removeDuplicates().receive(on: RunLoop.main).sink { AmbientColorService.shared.apply($0) }
+        AmbientColorService.shared.follow()
         HotKeys.offerHideKey(&Prefs.shared.d)
         HotKeys.shared.reload()
         Prefs.shared.applySchedule()
@@ -108,17 +109,26 @@ import SwiftUI
     @objc private func snooze() { NotchManager.shared.snooze() }
     @objc private func settings() { SettingsWindow.show() }
     @objc private func quit() { NSApp.terminate(nil) }
+    /// Takes back typing in a text field, and otherwise the last change to the layout.
+    @objc private func undoAny() {
+        if NSApp.keyWindow?.firstResponder is NSText { NSApp.sendAction(Selector(("undo:")), to: nil, from: nil) } else if SettingsWindow.isKey { LayoutHistory.shared.undo() }
+    }
 
-    /// Accessory apps show no menu bar, but ⌘C, ⌘V and friends still need these items to exist.
+    /// Accessory apps usually show no menu bar, but ⌘C, ⌘V and friends still need these items to exist.
     private func installEditMenu() {
-        let main = NSMenu(), holder = NSMenuItem(), edit = NSMenu(title: "Edit")
-        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
-        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
-        edit.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu(), first = NSMenuItem(), app = NSMenu(), holder = NSMenuItem(), edit = NSMenu(title: tr("Edit"))
+        // The menu bar shows these while the welcome window is open.
+        app.addItem(withTitle: tr("Settings…"), action: #selector(settings), keyEquivalent: ",").target = self
+        app.addItem(withTitle: tr("Quit Karb"), action: #selector(quit), keyEquivalent: "").target = self
+        first.submenu = app
+        main.addItem(first)
+        edit.addItem(withTitle: tr("Undo"), action: #selector(undoAny), keyEquivalent: "z").target = self
+        edit.addItem(withTitle: tr("Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: tr("Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: tr("Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: tr("Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: tr("Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: tr("Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         holder.submenu = edit
         main.addItem(holder)
         NSApp.mainMenu = main
@@ -163,7 +173,7 @@ import SwiftUI
     }
 }
 
-/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|settings] [--screen 1470x179x32]`.
+/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|welcome|settings] [--screen 1470x179x32]`.
 /// The groups are independent, so they can run as parallel processes.
 @MainActor enum Snapshot {
     private static let ask = #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","session_id":"a","cwd":"/demo/karb","tool_input":{"command":"git push origin shelf-animations","description":"Push the branch","timeout":60000}}"#
@@ -209,9 +219,39 @@ import SwiftUI
         for m in ModuleID.allCases { Prefs.shared.d.developerMode = m.forDevelopers; vm.module = m; await shot("module-\(m.rawValue)", height: vm.size.height + 30) }
         Prefs.shared.d.developerMode = true; PermissionCenter.shared.loadDemo(Self.ask); vm.module = .aiCoding; await shot("module-permission", height: vm.size.height + 30); PermissionCenter.shared.clearDemo()
         Prefs.shared.d.developerMode = false; vm.module = .dashboard
+        // Lower modules inside the height that a taller one left behind.
+        vm.module = .screenTime; vm.keepSize()
+        for m in ModuleID.allCases where m.contentHeight < vm.contentHeight { vm.module = m; await shot("tall-\(m.rawValue)", height: vm.size.height + 30) }
+        vm.releaseSize(); vm.module = .dashboard
         vm.arranging = true; await shot("dashboard-arranging", height: vm.size.height + 30); vm.arranging = false
+        vm.arranging = true; Prefs.shared.editSlots(tr("Removed: %@", WidgetID.toggles.title)) { $0.removeLast() }; await shot("dashboard-undo", height: vm.size.height + 30); LayoutHistory.shared.undo(); vm.arranging = false
+        Prefs.shared.setModule(.weather, on: false); await shot("bar-undo", height: vm.size.height + 30); LayoutHistory.shared.undo()
+        Prefs.shared.d.profiles[0].slots = StarterSet.work.widgets; await shot("everyday", height: vm.size.height + 30)
+        vm.arranging = true; Launcher.remove("/System/Applications/Photos.app"); LayoutHistory.shared.clear(); await shot("everyday-arranging", height: vm.size.height + 30)
+        vm.picking = .widget(WidgetPick(slot: 1, adding: true)); await shot("widgets-add", height: vm.size.height + 30); vm.picking = .widget(WidgetPick(slot: 2, adding: false)); await shot("widgets-change", height: vm.size.height + 30)
+        vm.picking = .app; await shot("apps-add", height: vm.size.height + 30); vm.search.text = "te"; await shot("apps-search", height: vm.size.height + 30); vm.arranging = false; Prefs.shared.d.launcherItems = []
         Prefs.shared.d.profiles[0].slots = [.weather, .tasks, .pomodoro, .system]; await shot("dashboard-2", height: 260)
         Prefs.shared.d.profiles[0].slots = [.health, .dayProgress, .screenTime, .quote]; await shot("dashboard-3", height: 260)
+        }
+        if want("welcome") {
+        func welcome(_ name: String, _ v: WelcomeView) async { await save(v.background(Color(nsColor: .windowBackgroundColor)), WelcomeView.size, dir.appendingPathComponent("welcome-\(name).png")) }
+        for s in StarterSet.allCases { await welcome("1-\(s.rawValue)", WelcomeView(fresh: true, choice: s)); await welcome("2-\(s.rawValue)", WelcomeView(fresh: true, choice: s, step: 2)) }
+        await welcome("1-again", WelcomeView(fresh: false)); await welcome("2-again", WelcomeView(fresh: false, step: 2)); await welcome("3", WelcomeView(fresh: true, step: 3))
+        let before = Prefs.shared.d
+        for s in StarterSet.allCases { s.apply(to: &Prefs.shared.d, fresh: true); vm.mode = .open; vm.module = .dashboard; await shot("start-\(s.rawValue)", height: vm.size.height + 30) }
+        StarterSet.work.apply(to: &Prefs.shared.d, fresh: true)
+        vm.showingAll = true; vm.module = .system; await shot("start-more", height: vm.size.height + 30); vm.showingAll = false
+        vm.module = .screenTime; await shot("start-asleep", height: vm.size.height + 30)
+        Prefs.shared.d = before; vm.mode = .closed
+        }
+        if want("settings") {
+            let before = Prefs.shared.d
+            Prefs.shared.d.profiles[0].slots = StarterSet.work.widgets
+            for m in FrameMode.allCases {
+                Prefs.shared.d.frameMode = m; Prefs.shared.d.accentHex = "#4C9BFF"; Prefs.shared.d.frameColor = "#C77DFF"
+                await save(PaneView(pane: .appearance).frame(width: 580, height: 700).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 700), dir.appendingPathComponent("frame-\(m.rawValue).png"))
+            }
+            Prefs.shared.d = before
         }
         if want("settings") { for p in SettingsPane.allCases { await save(PaneView(pane: p).frame(width: 580, height: 620).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 620), dir.appendingPathComponent("settings-\(p.rawValue).png")) } }
     }
