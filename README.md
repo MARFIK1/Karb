@@ -13,6 +13,8 @@ No account, no trial, no tracking. macOS 14 or later; Macs without a notch get a
 2. Open Karb. macOS blocks it the first time, because the app is not notarized by Apple.
 3. Go to System Settings → Privacy & Security, scroll down and click **Open Anyway**.
 
+**[See every step with pictures](docs/install.md)**
+
 Move the pointer over the notch to open it. Right-click it, or use the menu bar icon, for Settings.
 
 ## Build from source
