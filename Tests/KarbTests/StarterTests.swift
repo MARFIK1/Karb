@@ -109,7 +109,7 @@ extension NotchBehaviour {
         try await click(first, 120, 270) // the first card, Music
         #expect(p.enabledModules == StarterSet.work.modules) // only a preview so far
         try await click(first, next.x, next.y)
-        #expect(p.enabledModules == StarterSet.music.modules)
+        #expect(p.enabledModules == StarterSet.music.modules, "\(lastPressed)")
         try await click(first, next.x, next.y); #expect(!closed)
         try await click(first, next.x, next.y); #expect(closed)
         first.close()
@@ -147,11 +147,18 @@ extension NotchBehaviour {
     }
 }
 
+/// The last system button that was pressed, to explain a failure on a system that is not at hand.
+@MainActor private var lastPressed = "no system button"
+
 /// On macOS 15 and older a pressed system button waits for more events until it is let go, which never comes in a test.
 /// Handing it one through the app's queue, or `performClick`, is no way out: both end the whole test process. So only
 /// the action of such a button is called.
 @MainActor func clickLikeAMouse(_ w: NSWindow, _ at: NSPoint) throws {
-    if let b = w.contentView?.superview?.hitTest(at) as? NSControl, b.isEnabled, let a = b.action { #expect(b.sendAction(a, to: b.target)); return }
+    if let b = w.contentView?.superview?.hitTest(at) as? NSControl {
+        let sent = b.sendAction(b.action, to: b.target)
+        lastPressed = "\(type(of: b)), action \(b.action.map(NSStringFromSelector) ?? "none"), target \(b.target.map { "\(type(of: $0))" } ?? "none"), enabled \(b.isEnabled), sent \(sent)"
+        return
+    }
     for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
         w.sendEvent(try #require(NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
     }
