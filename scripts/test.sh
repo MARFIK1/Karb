@@ -39,6 +39,8 @@ fi
 swift test --scratch-path .build/tests ${X[@]+"${X[@]}"} "$@" 2>&1 | tee "$LOG"
 R=$?
 if [[ -n "$W" ]]; then pkill -P "$W" 2>/dev/null; kill "$W" 2>/dev/null; fi
+# A test process that ends halfway still reports success, so only the summary at the end counts.
+if [[ $R == 0 ]] && ! grep -aq "Test run with .* passed" "$LOG"; then echo "error: the tests ended before all of them ran" | tee -a "$LOG"; R=1; fi
 # On GitHub, show the reason on the run's page, where it can be read without signing in.
 if [[ $R != 0 && -n "${GITHUB_ACTIONS:-}" ]]; then
   grep -E "recorded an issue|error:|Fatal error|expanded code originates here" "$LOG" | sort -u | head -10 | sed 's/^/::error::/'

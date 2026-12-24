@@ -96,9 +96,7 @@ extension NotchBehaviour {
         }
         func click(_ w: NSWindow, _ x: CGFloat, _ y: CGFloat) async throws {
             try? await Task.sleep(for: .milliseconds(400))
-            for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                w.sendEvent(try #require(NSEvent.mouseEvent(with: t, location: NSPoint(x: x, y: w.frame.height - y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
-            }
+            try clickLikeAMouse(w, NSPoint(x: x, y: w.frame.height - y))
             try? await Task.sleep(for: .milliseconds(200))
         }
         let next = (x: WelcomeView.size.width - 60, y: WelcomeView.size.height - 38)
@@ -146,5 +144,15 @@ extension NotchBehaviour {
         #expect(w.level == .floating)
         try? await Task.sleep(for: .seconds(1.2))
         #expect(w.level == .normal && w.isVisible)
+    }
+}
+
+/// On macOS 15 and older a pressed system button waits for more events until it is let go, which never comes in a test.
+/// Handing it one through the app's queue, or `performClick`, is no way out: both end the whole test process. So only
+/// the action of such a button is called.
+@MainActor func clickLikeAMouse(_ w: NSWindow, _ at: NSPoint) throws {
+    if let b = w.contentView?.superview?.hitTest(at) as? NSControl, b.isEnabled, let a = b.action { #expect(b.sendAction(a, to: b.target)); return }
+    for t in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+        w.sendEvent(try #require(NSEvent.mouseEvent(with: t, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1)))
     }
 }
