@@ -31,7 +31,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 ![Customizing the open notch](docs/customize.png)
 
 - **First start:** pick a set (Music, Work and study or Minimal) and Karb shows only its modules. The rest wait under "…" in the
-  open notch. Settings → General → Starter sets opens this choice again.
+  open notch. Then pick up to eight apps; the ones you use most are already chosen. Settings → General → Starter sets opens this choice again.
 - **Island:** Settings → Closed island. Pick a ready-made layout, or drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
   to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
 - **Open notch:** click the sliders icon. Drag widgets and module icons into a new order, change, add or remove them.
@@ -54,8 +54,8 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 | Area | Features |
 | --- | --- |
-| Dashboard | One to five widgets per profile, profiles that switch by time of day, your apps, quick actions you choose (headphones, AirDrop, screenshot, Downloads, dark mode, stay awake, mute, sleep timer, Bluetooth), Shortcuts, mirror |
-| Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen |
+| Dashboard | One to five widgets per profile, profiles that switch by time of day, the apps from your Dock that you use most (or your own choice), quick actions you choose (headphones, AirDrop, screenshot, Downloads, dark mode, stay awake, mute, sleep timer, Bluetooth), Shortcuts, mirror |
+| Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen, with the words of the song when turned on |
 | Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
 | Translation | With Apple, Ollama or OpenAI |
@@ -87,8 +87,9 @@ Everything is optional and asked for only when you turn a feature on.
 | Bluetooth | Connect and disconnect your devices, battery levels |
 | Camera, Location | Mirror, local weather |
 
-Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. Karb contacts the network only for
-the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title and artist), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
+Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. To choose the first apps for the dashboard, Karb looks at your Dock and
+on how many days macOS says you used them; this stays on your Mac. Karb contacts the network only for
+the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title, artist, album and length of the song), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
 the translation server you choose, and GitHub once a day when **Tell me about new versions** is on (off by default; it only asks for the number of the newest version).
 
 Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.
@@ -97,8 +98,8 @@ hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`
 your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual. When you answer in Claude
 Code instead, Karb sees that in the session's transcript and takes the question down.
 
-Local builds are signed ad hoc, so macOS may forget permissions after a rebuild. If Accessibility looks enabled but does
-nothing, remove Karb from the list in System Settings and add it again. Set `SIGN_ID` to sign with your own certificate.
+Karb is signed ad hoc, so macOS may forget the Accessibility permission after an update or a rebuild. If window layouts stop
+working, click **Repair** in Settings → Files and windows. Set `SIGN_ID` to sign your own builds with a certificate.
 
 ## Development
 

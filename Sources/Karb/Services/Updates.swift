@@ -16,14 +16,15 @@ import Combine
     /// Replaced in tests.
     var ask: () async throws -> String = UpdateService.newest
     var announce: (String) -> Bool = UpdateService.show
-    private let store: UserDefaults
+    /// Sample pictures leave nothing behind.
+    private let store: UserDefaults?
     private var timer: Timer?
     private var bag: Set<AnyCancellable> = []
 
-    init(current: String? = nil, store: UserDefaults = .standard) {
+    init(current: String? = nil, store: UserDefaults? = Demo.active ? nil : .standard) {
         self.current = current ?? Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
         self.store = store
-        latest = store.string(forKey: "update.latest"); skipped = store.string(forKey: "update.skipped"); checked = store.object(forKey: "update.checked") as? Date
+        latest = store?.string(forKey: "update.latest"); skipped = store?.string(forKey: "update.skipped"); checked = store?.object(forKey: "update.checked") as? Date
     }
 
     func start() {
@@ -45,7 +46,7 @@ import Combine
     func look(now: Date = .now) async {
         guard Prefs.shared.d.tellUpdates else { return }
         if checked.map({ now.timeIntervalSince($0) >= 86400 || $0 > now }) ?? true { await check(now: now) }
-        if Prefs.shared.d.tellUpdates, let v = available, store.string(forKey: "update.told") != v, announce(v) { store.set(v, forKey: "update.told") }
+        if Prefs.shared.d.tellUpdates, let v = available, store?.string(forKey: "update.told") != v, announce(v) { store?.set(v, forKey: "update.told") }
     }
 
     func check(now: Date = .now) async {
@@ -57,15 +58,15 @@ import Combine
             // Turned off in the meantime.
             guard Prefs.shared.d.tellUpdates else { return }
             latest = v; checked = now; failed = false
-            store.set(v, forKey: "update.latest"); store.set(now, forKey: "update.checked")
+            store?.set(v, forKey: "update.latest"); store?.set(now, forKey: "update.checked")
         } catch { failed = true }
     }
 
     func checkNow() { skip(nil); Task { await check() } }
-    func skip(_ v: String?) { skipped = v; store.set(v, forKey: "update.skipped") }
+    func skip(_ v: String?) { skipped = v; store?.set(v, forKey: "update.skipped") }
     private func forget() {
         latest = nil; checked = nil; failed = false; skipped = nil
-        for k in ["latest", "checked", "skipped", "told"] { store.removeObject(forKey: "update." + k) }
+        for k in ["latest", "checked", "skipped", "told"] { store?.removeObject(forKey: "update." + k) }
     }
 
     nonisolated static func newer(_ a: String, than b: String) -> Bool {

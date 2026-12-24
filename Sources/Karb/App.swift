@@ -41,6 +41,7 @@ import SwiftUI
             if !others.isEmpty { NSApp.terminate(nil); return }
             // Set before anything starts, so closing the welcome window at once also leaves a tidy bar.
             if Prefs.shared.fresh { StarterSet.work.apply(to: &Prefs.shared.d, fresh: true) }
+            Launcher.start()
             startServices()
         }
         let s = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -204,13 +205,19 @@ import SwiftUI
         Prefs.shared.d.idleIsland = IslandLayout(left: [.clock], right: [.weather]); lc.demo(nil); await shot("island-idle", height: 100); Prefs.shared.d.idleIsland = IslandLayout()
         PermissionCenter.shared.loadDemo(Self.ask); await shot("live-permission", height: 80); PermissionCenter.shared.clearDemo()
         await save(LockMusicCard().padding(8).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 396, height: 226), dir.appendingPathComponent("lock-music.png"))
+        let ly = LyricsService.shared
+        ly.lines = ["The boats are sleeping by the pier", "A quiet lamp is burning near", "I count the windows on the shore", "And I hear the tide come in once more, slowly, one more time", "Midnight harbor, hold the light", "Keep it steady through the night"].enumerated().map { LyricLine(id: $0.offset, time: 71 + Double($0.offset) * 5, text: $0.element) }
+        ly.synced = true; Prefs.shared.d.lockLyrics = true
+        await save(LockMusicCard().padding(8).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 396, height: 386), dir.appendingPathComponent("lock-lyrics.png"))
+        ly.lines = []; ly.synced = false; Prefs.shared.d.lockLyrics = false
         let burgundy = LinearColor(r: 1, g: 0.12, b: 0.32)
         AmbientColorService.shared.show(burgundy)
         await save(ScanLight(), CGSize(width: 1000, height: 520), dir.appendingPathComponent("color-scan.png"))
         for mode in [FrameMode.live, .saved] {
             Prefs.shared.d.frameMode = mode
             await shot("color-idle-\(mode.rawValue)", height: 100)
-            lc.demo(LiveItem(id: "media", kind: .media)); await shot("color-media-\(mode.rawValue)", height: 100); lc.demo(nil)
+            lc.demo(LiveItem(id: "media", kind: .media)); await shot("color-media-\(mode.rawValue)", height: 100)
+            Prefs.shared.d.musicIsland = .small; await shot("color-small-\(mode.rawValue)", height: 100); Prefs.shared.d.musicIsland = .large; lc.demo(nil)
         }
         vm.mode = .open; vm.module = .media; await shot("color-open", height: vm.size.height + 30); vm.mode = .closed
         AmbientColorService.shared.clear()
@@ -251,8 +258,8 @@ import SwiftUI
         }
         if want("welcome") {
         func welcome(_ name: String, _ v: WelcomeView) async { await save(v.background(Color(nsColor: .windowBackgroundColor)), WelcomeView.size, dir.appendingPathComponent("welcome-\(name).png")) }
-        for s in StarterSet.allCases { await welcome("1-\(s.rawValue)", WelcomeView(fresh: true, choice: s)); await welcome("2-\(s.rawValue)", WelcomeView(fresh: true, choice: s, step: 2)) }
-        await welcome("1-again", WelcomeView(fresh: false)); await welcome("2-again", WelcomeView(fresh: false, step: 2)); await welcome("3", WelcomeView(fresh: true, step: 3))
+        for s in StarterSet.allCases { await welcome("1-\(s.rawValue)", WelcomeView(fresh: true, choice: s)); await welcome("2-\(s.rawValue)", WelcomeView(fresh: true, choice: s, page: .connections)) }
+        await welcome("1-again", WelcomeView(fresh: false)); await welcome("2-again", WelcomeView(fresh: false, page: .connections)); await welcome("3", WelcomeView(fresh: true, page: .ready)); await welcome("apps", WelcomeView(fresh: true, page: .apps))
         let before = Prefs.shared.d
         for s in StarterSet.allCases { s.apply(to: &Prefs.shared.d, fresh: true); vm.mode = .open; vm.module = .dashboard; await shot("start-\(s.rawValue)", height: vm.size.height + 30) }
         StarterSet.work.apply(to: &Prefs.shared.d, fresh: true)

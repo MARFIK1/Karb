@@ -44,4 +44,18 @@ extension NotchBehaviour {
         live.demo(LiveItem(id: "media", kind: .media)); p.d.musicIsland = .large; p.d.textSize = .extraLarge
         #expect(abs((vm.reachBelow?.height ?? 0) - IslandLayout.large.extra * 1.3) < 0.01)
     }
+
+    /// The camera housing used to hide half of the frame's lower line.
+    @MainActor @Test(.enabled(if: !NSScreen.screens.isEmpty), arguments: TextSize.allCases) func wholeFrameShowsUnderTheCamera(_ text: TextSize) {
+        let p = Prefs.shared, prefs = p.d, live = LiveCenter.shared, color = AmbientColorService.shared
+        defer { color.clear(); live.demo(nil); p.d = prefs }
+        p.d.textSize = text; p.d.musicIsland = .small; p.d.frameMode = .saved; live.demo(LiveItem(id: "media", kind: .media))
+        let vm = NotchVM(screen: NSScreen.screens[0], width: 1920, notch: CGSize(width: 208, height: 37))
+        color.clear(); #expect(abs(vm.realSize.height - 37) < 0.01)
+        color.show(LinearColor(r: 0, g: 0.1, b: 1))
+        let line = vm.realSize.height - IslandFrame.width / 2 * vm.scale
+        #expect(line > 37.4 && line < 38)
+        // With something under the camera the line is far below anyway.
+        p.d.musicIsland = .large; let large = vm.size.height; color.clear(); #expect(vm.size.height == large)
+    }
 }

@@ -2,12 +2,12 @@ import SwiftUI
 
 /// The apps in the dashboard's Apps widget.
 @MainActor enum Launcher {
-    static let most = 8
+    nonisolated static let most = 8
     static let screenshot = "/System/Applications/Utilities/Screenshot.app"
 
-    /// What almost everyone uses, shown until the user picks their own.
+    /// What almost everyone uses, for whoever has too little in the Dock.
     static var basics: [String] {
-        let web = Demo.active ? nil : URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0)?.path }
+        let web = Demo.active ? nil : URL(string: "https://example.com").flatMap { NSWorkspace.shared.urlForApplication(toOpen: $0).map { DockApps.usual($0.path) } }
         let system = ["Mail", "Messages", "Calendar", "Photos", "Notes", "System Settings"].map { "/System/Applications/\($0).app" }
         return (["/System/Library/CoreServices/Finder.app", web ?? "/Applications/Safari.app"] + system).filter { FileManager.default.fileExists(atPath: $0) }
     }
@@ -55,6 +55,16 @@ import SwiftUI
         let left = items.filter { $0 != path }
         guard !left.isEmpty, left.count < items.count else { return }
         Prefs.shared.change(tr("Removed: %@", name(path))) { $0.launcherItems = left }
+    }
+
+    /// Chooses once, so that the icons do not jump about later. A list that somebody made stays as it is.
+    static func start() { if Prefs.shared.d.launcherItems.isEmpty { Prefs.shared.d.launcherItems = DockApps.most() } }
+    /// Chooses again. False when nothing would change.
+    static func fill() -> Bool {
+        let new = DockApps.most()
+        guard new != Array(items.prefix(most)) else { return false }
+        Prefs.shared.change(tr("Apps taken from the Dock")) { $0.launcherItems = new }
+        return true
     }
 
     static func move(_ from: Int, _ to: Int) {
@@ -164,6 +174,26 @@ struct EditableGrid<Item: Hashable, Face: View, Working: View>: View {
     }
 }
 
+/// Next to the name of the Apps widget while customizing.
+struct FillFromDock: View {
+    /// Narrow widgets have room only for one word or a symbol.
+    enum Room { case full, word, symbol }
+    var room = Room.full
+    /// Says for a moment that the apps are the right ones already.
+    @State private var same = false
+    var body: some View {
+        Button { var done = false; withAnimation { done = Launcher.fill() }; if done { return }; same = true; Task { try? await Task.sleep(for: .seconds(1.8)); same = false } } label: {
+            ZStack {
+                Group { if room == .symbol { Image(systemName: "dock.rectangle") } else { Text(room == .word ? "Dock" : tr("Fill from the Dock")) } }.opacity(same ? 0 : 1)
+                Group { if room != .full { Image(systemName: "checkmark") } else { Text(tr("Nothing to change")) } }.opacity(same ? 1 : 0)
+            }
+            .font(.system(size: 10, weight: .semibold)).lineLimit(1).fixedSize().foregroundStyle(.white)
+            .padding(.horizontal, 7).frame(height: 18).background(.white.opacity(0.16), in: Capsule()).contentShape(Capsule())
+        }
+        .buttonStyle(.notch).help(tr("Picks the apps from your Dock that you use most")).accessibilityLabel(same ? tr("Nothing to change") : tr("Fill from the Dock"))
+    }
+}
+
 struct LauncherWidget: View {
     var editing = false
     @ObservedObject private var prefs = Prefs.shared
@@ -197,7 +227,9 @@ struct LauncherWidget: View {
 
     func load() { let have = Set(Launcher.items); apps = Launcher.installed().filter { !have.contains($0) } }
 
-    var found: [String] {
+    var found: [String] { Self.match(text, in: apps) }
+
+    static func match(_ text: String, in apps: [String]) -> [String] {
         let q = text.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return apps }
         // Names that start with it come first, then those with such a word, then the rest.
@@ -307,7 +339,7 @@ struct AppPicker: View {
     }
 }
 
-private struct SmallIcon: View {
+struct SmallIcon: View {
     let path: String
     @State private var image: CGImage?
     var body: some View {

@@ -33,7 +33,8 @@ import SwiftUI
     static let shared = LockScreenMusic()
     private var space: LockScreenSpace?
     private var panel: NSPanel?
-    private(set) var locked = false
+    var locked = false
+    var wantsLyrics: Bool { locked && Prefs.shared.d.lockMusic && Prefs.shared.d.lockLyrics }
 
     func start() {
         guard !Demo.active else { return }
@@ -46,6 +47,10 @@ import SwiftUI
         locked = true
         guard Prefs.shared.d.lockMusic else { return }
         show()
+        let m = MediaService.shared
+        if let t = m.track { LyricsService.shared.load(t) }
+        // The words follow the position, so it should be exact.
+        if wantsLyrics, Prefs.shared.d.mediaConnected { Task { await m.refresh() } }
     }
 
     func unlock() {
@@ -54,7 +59,8 @@ import SwiftUI
         panel = nil
     }
 
-    static let size = CGSize(width: 380, height: 210)
+    /// The card sits at the bottom, so lyrics make it grow upwards.
+    static let size = CGSize(width: 380, height: 370)
 
     /// Above the password field, which sits in the lowest part of the screen.
     static func frame(in s: NSRect) -> NSRect { NSRect(x: s.midX - size.width / 2, y: s.minY + s.height * 0.24, width: size.width, height: size.height) }
@@ -82,36 +88,101 @@ import SwiftUI
 
 /// Buttons here can only control playback: the card never opens apps, links or text fields.
 struct LockMusicCard: View {
+    /// What the card shows. It changes all at once, when the cover of the next song is there too.
+    private struct Song: Equatable { var key: String, title: String, artist: String, cover: NSImage?, tint: Color, way: CGFloat }
+    private struct Names: Equatable { let title: String, artist: String }
+    private struct Words: Equatable { var key = "", lines: [LyricLine] = [], way: CGFloat = 1, timed = true }
+
     @ObservedObject private var m = MediaService.shared
     @ObservedObject private var l = LyricsService.shared
     @ObservedObject private var prefs = Prefs.shared
+    @State private var song: Song?
+    @State private var waiting: Task<Void, Never>?
+    @State private var words = Words()
+    /// The room for the words stays while those of the next song are on their way, so that the card does not shrink and grow again.
+    @State private var tall = false
+    @State private var patience: Task<Void, Never>?
+    @State private var resting = false
+    @State private var changedAt = Date.distantPast
+
+    private var key: String? { m.track.map { $0.title + "\n" + $0.artist } }
+    private var current: Song? { m.track.map { Song(key: key ?? "", title: $0.title, artist: $0.artist, cover: m.artwork, tint: m.tint, way: m.way) } }
+
+    private func songChanged() {
+        waiting?.cancel()
+        changedAt = .now
+        guard song != nil, m.track != nil else { show(); return }
+        waiting = Task { try? await Task.sleep(for: .milliseconds(500)); if !Task.isCancelled { show() } }
+    }
+    private func coverChanged() {
+        guard m.artwork != nil else { return }
+        if song?.key != key { show() } else { withAnimation(.easeInOut(duration: 0.3)) { song?.cover = m.artwork; song?.tint = m.tint } }
+    }
+    private func show(first: Bool = false) {
+        waiting?.cancel()
+        let new = current
+        withAnimation(.easeInOut(duration: 0.6)) { song = new }
+        fit(new, first: first)
+    }
+    private func fit() { fit(song) }
+    private func fit(_ s: Song?, first: Bool = false) {
+        // Until the next song is shown, the words of the old one stay too.
+        guard s?.key == key else { return }
+        patience?.cancel()
+        let found = prefs.d.lockLyrics ? l.lines : []
+        words = Words(key: (s?.key ?? "") + (found.isEmpty ? "" : "\nwords"), lines: found, way: s?.way ?? 1, timed: l.synced)
+        if !found.isEmpty { grow(true, at: first) } else if !l.loading || !prefs.d.lockLyrics { grow(false) } else if tall {
+            patience = Task { try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled { grow(false) } }
+        }
+    }
+    /// A new card whose words are known already has its full size at once.
+    private func grow(_ on: Bool, at once: Bool = false) { if once { tall = on } else if tall != on { withAnimation(.spring(response: 0.42, dampingFraction: 0.9)) { tall = on } } }
+    /// Players often report a short pause between two songs.
+    private func rest() {
+        let calm = Animation.spring(response: 0.38, dampingFraction: 0.62)
+        if m.playing { withAnimation(calm) { resting = false }; return }
+        Task {
+            if Date.now.timeIntervalSince(changedAt) < 1.5 { try? await Task.sleep(for: .milliseconds(600)) }
+            if !m.playing { withAnimation(calm) { resting = true } }
+        }
+    }
 
     var body: some View {
         VStack {
             Spacer(minLength: 0)
-            if let t = m.track {
+            // The first drawing comes before anything is kept here.
+            if let s = song ?? current, let t = m.track {
                 VStack(spacing: 10) {
                     HStack(spacing: 13) {
-                        ArtworkView(size: 58, radius: 10)
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text(t.title).strong(15)
-                            Text(t.artist).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                        Sliding(s, key: s.key, way: s.way, distance: 66, shrink: 0.3) { s, _ in CoverView(image: s.cover, tint: s.tint, size: 58, radius: 10) }
+                            .frame(width: 58, height: 58).scaleEffect(resting ? 0.84 : 1).zIndex(1)
+                        Sliding(Names(title: s.title, artist: s.artist), key: s.key, way: s.way, distance: 46, delay: 0.04, alignment: .leading) { n, _ in
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(n.title).strong(15)
+                                Text(n.artist).font(.system(size: 12.5)).foregroundStyle(.white.opacity(0.7)).lineLimit(1)
+                            }.frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        Spacer(minLength: 0)
-                        MusicBars(color: m.tint, playing: m.playing).frame(width: 20, height: 15)
+                        // Fades out just before the cover instead of being cut off.
+                        .padding(.leading, 13).mask { HStack(spacing: 0) { LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: 13); Color.black } }.padding(.leading, -13)
+                        MusicBars(color: s.tint, playing: !resting).frame(width: 20, height: 15)
                     }
-                    if prefs.d.showLyrics, !l.lines.isEmpty, l.synced {
-                        TimelineView(.periodic(from: .now, by: 0.3)) { c in
-                            Text(l.index(at: m.position(at: c.date)).map { l.lines[$0].text } ?? "♪").font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.92)).lineLimit(1).minimumScaleFactor(0.7)
-                        }
+                    if tall {
+                        Sliding(words, key: words.key, way: words.way, distance: 34) { words, leaving in
+                            if words.lines.isEmpty { Color.clear } else {
+                                LyricsView(size: 16, anchor: UnitPoint(x: 0.5, y: 0.36), coming: 0.68, room: (50, 100), given: words.lines, frozen: leaving || s.key != key, dimmed: resting, timed: words.timed)
+                            }
+                        }.frame(height: 150)
+                            // The card needs a moment to make room, and until then the words would lie over the title.
+                            .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.25).delay(0.2)), removal: .opacity.animation(.easeOut(duration: 0.1))))
                     }
-                    if t.duration > 0 { SeekBar() }
-                    if m.canControl { TransportView(size: 15) }
+                    if t.duration > 0 { SeekBar(smooth: s.tint) }
+                    if m.canControl { TransportView(size: 15, lively: true) }
                 }
                 .padding(16)
+                .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .background {
                     RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.black.opacity(0.62))
-                        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(LinearGradient(colors: [m.tint.opacity(0.35), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)))
+                        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(LinearGradient(colors: [s.tint.opacity(0.35), .clear], startPoint: .topLeading, endPoint: .bottomTrailing)))
                         .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(.white.opacity(0.14)))
                 }
                 .transition(.opacity)
@@ -119,6 +190,13 @@ struct LockMusicCard: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .environment(\.colorScheme, .dark)
-        .animation(.easeInOut(duration: 0.25), value: m.track?.id)
+        .animation(.easeInOut(duration: 0.25), value: m.track == nil)
+        .onAppear { resting = !m.playing; show(first: true) }
+        .onChange(of: key) { songChanged() }
+        .onChange(of: m.artwork) { coverChanged() }
+        .onChange(of: m.playing) { rest() }
+        .onChange(of: l.lines) { fit() }
+        .onChange(of: l.loading) { fit() }
+        .onChange(of: prefs.d.lockLyrics) { fit() }
     }
 }

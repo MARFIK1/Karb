@@ -50,10 +50,15 @@ struct ArtworkView: View {
     var size: CGFloat
     var radius: CGFloat = 10
     @ObservedObject private var m = MediaService.shared
+    var body: some View { CoverView(image: m.artwork, tint: m.tint, size: size, radius: radius) }
+}
+
+struct CoverView: View {
+    let image: NSImage?, tint: Color, size: CGFloat, radius: CGFloat
     var body: some View {
         Group {
-            if let a = m.artwork { CoverImage(image: a, side: size) } else {
-                LinearGradient(colors: [m.tint, m.tint.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
+            if let image { CoverImage(image: image, side: size) } else {
+                LinearGradient(colors: [tint, tint.opacity(0.4)], startPoint: .topLeading, endPoint: .bottomTrailing)
                     .overlay(Image(systemName: "music.note").font(.system(size: size * 0.4, weight: .semibold)).foregroundStyle(.soft(0.85)))
             }
         }
@@ -64,17 +69,20 @@ struct ArtworkView: View {
 
 struct TransportView: View {
     var size: CGFloat = 16
+    var lively = false
     @ObservedObject private var m = MediaService.shared
     var body: some View {
         HStack(spacing: size * 0.6) {
-            IconButton(icon: "backward.fill", size: size * 0.85, box: size * 2, help: tr("Previous")) { m.previous() }
-            IconButton(icon: m.playing ? "pause.fill" : "play.fill", size: size * 1.25, box: size * 2.2, help: tr("Play or pause")) { m.playPause() }
-            IconButton(icon: "forward.fill", size: size * 0.85, box: size * 2, help: tr("Next")) { m.next() }
+            IconButton(icon: "backward.fill", size: size * 0.85, box: size * 2, help: tr("Previous"), lively: lively, push: lively ? -6 : 0) { m.previous() }
+            IconButton(icon: m.playing ? "pause.fill" : "play.fill", size: size * 1.25, box: size * 2.2, help: tr("Play or pause"), lively: lively) { m.playPause() }
+            IconButton(icon: "forward.fill", size: size * 0.85, box: size * 2, help: tr("Next"), lively: lively, push: lively ? 6 : 0) { m.next() }
         }
     }
 }
 
 struct SeekBar: View {
+    /// Moves between two looks at the time too, and has its own colour.
+    var smooth: Color?
     @ObservedObject private var m = MediaService.shared
     @State private var drag: Double?
     var body: some View {
@@ -83,7 +91,7 @@ struct SeekBar: View {
             HStack(spacing: 8) {
                 Text(mmss(pos)).dim(10).monospacedDigit()
                 GeometryReader { g in
-                    Bar(value: pos / dur, color: m.tint, height: 5).frame(maxHeight: .infinity).contentShape(Rectangle())
+                    Bar(value: pos / dur, color: smooth ?? m.tint, height: 5).animation(smooth != nil && drag == nil ? Motion.calm(.easeOut(duration: 0.5)) : nil, value: pos).frame(maxHeight: .infinity).contentShape(Rectangle())
                         .gesture(DragGesture(minimumDistance: 0)
                             .onChanged { drag = min(max($0.location.x / g.size.width, 0), 1) }
                             .onEnded { _ in if let d = drag { m.seek(d * dur) }; drag = nil })
@@ -132,27 +140,39 @@ struct MediaModule: View {
 
 struct LyricsView: View {
     var size: CGFloat = 12
+    /// Where the line being sung stays, how bright the next ones are, and the empty space that lets the first and the last line get there.
+    var anchor = UnitPoint.center, coming = 0.35, room: (top: CGFloat, bottom: CGFloat) = (30, 30)
+    /// Words of a song that may be over already, which then stay where they are.
+    var given: [LyricLine]?, frozen = false, dimmed = false
+    /// Words without times have no line to point at, so they only move along with the song, about as fast as it goes.
+    var timed = true
+    @State private var last: Int?
     @ObservedObject private var l = LyricsService.shared
     @ObservedObject private var m = MediaService.shared
     var body: some View {
-        if l.lines.isEmpty {
+        let lines = given ?? l.lines
+        if lines.isEmpty {
             Text(l.loading ? tr("Looking for lyrics…") : tr("No lyrics found.")).dim(11).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
             TimelineView(.periodic(from: .now, by: 0.3)) { t in
-                let now = l.index(at: m.position(at: t.date))
+                let at = m.position(at: t.date), place = frozen ? last : given.map { timed ? LyricsService.index($0, at) : LyricsService.guess($0.count, at, m.track?.duration ?? 0) } ?? l.index(at: at)
+                let now = timed ? place : nil
                 ScrollViewReader { p in
                     ScrollView(showsIndicators: false) {
                         VStack(alignment: .leading, spacing: size * 0.6) {
-                            ForEach(l.lines) { line in
-                                Text(line.text.isEmpty ? "♪" : line.text)
+                            ForEach(lines) { line in
+                                Text(line.text.isEmpty ? (given == nil ? l.synced : timed) ? "♪" : " " : line.text)
                                     .font(.system(size: size, weight: line.id == now ? .bold : .medium))
-                                    .foregroundStyle(.soft(now == nil ? 0.8 : line.id == now ? 1 : 0.35))
+                                    .foregroundStyle(.soft(now.map { line.id == $0 ? (dimmed ? coming : 1) : line.id > $0 ? coming : 0.35 } ?? 0.8))
                                     .frame(maxWidth: .infinity, alignment: .leading).id(line.id)
-                                    .onTapGesture { if l.synced { m.seek(line.time) } }
+                                    .onTapGesture { if given == nil ? l.synced : timed { m.seek(line.time) } }
                             }
-                        }.padding(.vertical, 30)
+                        }.padding(.top, room.top).padding(.bottom, room.bottom)
                     }
-                    .onChange(of: now) { _, n in if let n { withAnimation(.easeInOut(duration: 0.35)) { p.scrollTo(n, anchor: .center) } } }
+                    .onChange(of: place, initial: true) { _, n in if !frozen { last = n } }
+                    .onChange(of: place) { _, n in if let n { withAnimation(.easeInOut(duration: timed ? 0.35 : 1.2)) { p.scrollTo(n, anchor: anchor) } } }
+                    // Opened in the middle of a song.
+                    .onAppear { if let place { p.scrollTo(place, anchor: anchor) } }
                 }
             }
             .mask(LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.2), .init(color: .black, location: 0.8), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom))

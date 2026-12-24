@@ -7,20 +7,37 @@ extension View {
     }
 }
 
+private struct Lively: ViewModifier {
+    let on: Bool, icon: String, push: CGFloat, clicks: Int
+    func body(content: Content) -> some View {
+        if on {
+            content.contentTransition(.symbolEffect(.replace)).animation(Motion.calm(.spring(response: 0.3, dampingFraction: 0.7)), value: icon)
+                .keyframeAnimator(initialValue: CGFloat(0), trigger: clicks) { v, x in v.offset(x: x) } keyframes: { _ in
+                    SpringKeyframe(push, duration: 0.13)
+                    SpringKeyframe(0, duration: 0.4, spring: .bouncy)
+                }
+        } else { content }
+    }
+}
+
 struct IconButton: View {
     let icon: String
     var size: CGFloat = 12
     var box: CGFloat = 24
     var active = false
     var help = ""
+    /// Another symbol grows out of the old one, and a click pushes the symbol this many points aside for a moment.
+    var lively = false, push: CGFloat = 0
     let action: () -> Void
     @State private var hover = false
+    @State private var clicks = 0
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
-        Button(action: action) {
+        Button { if push != 0, !Motion.shared.reduced { clicks += 1 }; action() } label: {
             Image(systemName: icon)
                 .font(.system(size: size, weight: .semibold))
+                .modifier(Lively(on: lively, icon: icon, push: push, clicks: clicks))
                 .foregroundStyle(active ? prefs.accent : .soft(hover ? 1 : 0.7))
                 .frame(width: box, height: box)
                 .background(.white.opacity(hover ? 0.14 : 0), in: Circle())

@@ -103,6 +103,10 @@ import SwiftUI
         return s.height > notch.height + 1 ? CGSize(width: s.width * scale, height: (s.height - notch.height) * scale) : nil
     }
 
+    /// The camera housing has no pixels, so a frame right at its edge would be half hidden there and look uneven.
+    /// This much lower, the whole line lies under the housing.
+    private var lineRoom: CGFloat { physical && AmbientColorService.shared.color != nil ? IslandFrame.width / 2 + 0.5 : 0 }
+
     var size: CGSize { size(mode) }
     func size(_ m: Mode) -> CGSize {
         switch m {
@@ -117,8 +121,8 @@ import SwiftUI
                 let c: CGFloat = AmbientColorService.shared.color == nil ? 0 : 1
                 return CGSize(width: notch.width + max(c * 12, hovering ? 14 : 0), height: notch.height + max(c * 5, hovering ? 4 : 0))
             }
-            if let s = layout(l)?.size(notch: notch, screen: screenWidth) { return CGSize(width: s.width + (hovering ? 10 : 0), height: s.height + (hovering ? 3 : 0)) }
-            return CGSize(width: notch.width + l.wing * 2 + (hovering ? 10 : 0), height: notch.height + (below(l) == nil ? 0 : 24) + (hovering ? 3 : 0))
+            let s = layout(l)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + l.wing * 2, height: notch.height + (below(l) == nil ? 0 : 24))
+            return CGSize(width: s.width + (hovering ? 10 : 0), height: max(s.height, notch.height + lineRoom) + (hovering ? 3 : 0))
         }
     }
 

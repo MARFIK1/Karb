@@ -94,6 +94,12 @@ struct MusicPane: View {
         Section {
             Toggle(tr("On the island"), isOn: $prefs.d.liveMedia)
             Toggle(tr("On the lock screen"), isOn: $prefs.d.lockMusic)
+            if prefs.d.lockMusic {
+                Toggle(isOn: $prefs.d.lockLyrics) {
+                    Text(tr("Lyrics on the lock screen"))
+                    Text(tr("Karb sends the title, artist, album and length of the song to lrclib.net to find them. Some songs have none."))
+                }
+            }
             Toggle(tr("Show the title when the track changes"), isOn: $prefs.d.hudTrackChange)
         } header: { Text(tr("Where it shows")) } footer: { Text(tr("Only music from these three. Videos and streams stay hidden.")) }
         Section { Fold(id: "music.covers", title: tr("More: covers"), value: "1") { Toggle(tr("Look up covers online"), isOn: $prefs.d.onlineCovers) } }

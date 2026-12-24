@@ -37,6 +37,10 @@ enum Player: String, CaseIterable {
     private var artworkFor = ""
     private var covers: [String: NSImage] = [:]
     var onTrackChange: (() -> Void)?
+    /// Which way the last change went: 1 forwards, -1 after Previous. Only Karb's own buttons tell, so everything else counts as forwards.
+    private(set) var way: CGFloat = 1
+    var pressed: (way: CGFloat, at: Date)?
+    func turn() { way = pressed.map { Date.now.timeIntervalSince($0.at) < 3 ? $0.way : 1 } ?? 1 }
     private var webToggle: AnyCancellable?
     var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { r, trusted in await AfterAsking.run { await YouTubeMusic.check(r, trusted: trusted) } }
     private var latest: NowPlayingReport?
@@ -106,6 +110,7 @@ enum Player: String, CaseIterable {
         setPosition(r.position())
         if changed {
             favorite = false
+            turn()
             LyricsService.shared.trackChanged(t)
             if r.playing { onTrackChange?() }
         }
@@ -197,6 +202,7 @@ enum Player: String, CaseIterable {
         if changed {
             artwork = nil
             favorite = false
+            turn()
             LyricsService.shared.trackChanged(t)
             if isPlaying { onTrackChange?() }
         }
@@ -289,8 +295,8 @@ enum Player: String, CaseIterable {
     }
 
     func playPause() { if viaSystem { SystemNowPlaying.shared.send(.toggle) } else { command("playpause") } }
-    func next() { if viaSystem { SystemNowPlaying.shared.send(.next) } else { command("next track") } }
-    func previous() { if viaSystem { SystemNowPlaying.shared.send(.previous) } else { command("previous track") } }
+    func next() { pressed = (1, .now); if viaSystem { SystemNowPlaying.shared.send(.next) } else { command("next track") } }
+    func previous() { pressed = (-1, .now); if viaSystem { SystemNowPlaying.shared.send(.previous) } else { command("previous track") } }
     func seek(_ s: Double) {
         setPosition(s)
         if viaSystem { SystemNowPlaying.shared.seek(s); return }
@@ -353,40 +359,111 @@ enum Player: String, CaseIterable {
 
 struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let text: String }
 
-/// Lyrics from LRCLIB, a free community database. Only requested while the user has lyrics turned on.
+/// Lyrics from LRCLIB, a free community database. Only requested while something is about to show them.
 @MainActor final class LyricsService: ObservableObject {
     static let shared = LyricsService()
     @Published var lines: [LyricLine] = []
     @Published var synced = false
     @Published var loading = false
     private var loadedFor = ""
+    private var task: Task<Void, Never>?
+
+    struct Found { var lines: [LyricLine] = [], synced = false }
+    /// What was found since Karb started, so that locking the Mac again does not ask again. Without lines there are none.
+    private var known: [String: Found] = [:]
+    /// Nil when the database did not answer and may do so later.
+    var ask: (Track) async -> Found? = { await LyricsService.find($0) }
+    var waits: [Double] = [0, 6, 30]
+
+    private var wanted: Bool { Prefs.shared.d.showLyrics || LockScreenMusic.shared.wantsLyrics }
 
     func trackChanged(_ t: Track) {
+        task?.cancel()
         lines = []
+        synced = false
+        loading = false
         loadedFor = ""
-        if Prefs.shared.d.showLyrics { load(t) }
+        load(t)
     }
 
     func load(_ t: Track) {
-        guard loadedFor != t.id, !Demo.active else { return }
-        loadedFor = t.id
+        let key = [t.title, t.artist, t.album].joined(separator: "\n")
+        guard wanted, loadedFor != key, !Demo.active else { return }
+        loadedFor = key
+        if let f = known[key] { show(f); return }
         loading = true
-        Task {
-            defer { if loadedFor == t.id { loading = false } }
-            var c = URLComponents(string: "https://lrclib.net/api/get")!
-            c.queryItems = [.init(name: "track_name", value: t.title), .init(name: "artist_name", value: t.artist),
-                            .init(name: "album_name", value: t.album), .init(name: "duration", value: String(Int(t.duration)))]
-            guard let url = c.url, let (data, resp) = try? await URLSession.shared.data(from: url),
-                  (resp as? HTTPURLResponse)?.statusCode == 200,
-                  let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any], loadedFor == t.id else { return }
-            if let s = j["syncedLyrics"] as? String, !s.isEmpty {
-                lines = Self.parse(s)
-                synced = true
-            } else if let p = j["plainLyrics"] as? String {
-                lines = p.components(separatedBy: "\n").enumerated().map { LyricLine(id: $0.offset, time: 0, text: $0.element) }
-                synced = false
+        task?.cancel()
+        task = Task {
+            for w in waits {
+                if w > 0 { try? await Task.sleep(for: .seconds(w)) }
+                guard !Task.isCancelled else { return }
+                guard wanted else { break }
+                let f = await ask(t)
+                guard !Task.isCancelled else { return }
+                if let f {
+                    if known.count > 50 { known = [:] }
+                    known[key] = f
+                    show(f)
+                    return
+                }
             }
+            loadedFor = ""
+            loading = false
         }
+    }
+
+    private func show(_ f: Found) { lines = f.lines; synced = f.synced; loading = false }
+
+    private static func find(_ t: Track) async -> Found? {
+        let c = URLSessionConfiguration.ephemeral
+        c.httpAdditionalHeaders = ["User-Agent": "Karb"]
+        c.timeoutIntervalForRequest = 15
+        let s = URLSession(configuration: c)
+        defer { s.finishTasksAndInvalidate() }
+        func get(_ path: String, _ q: [(String, String)]) async -> (code: Int, json: Any?) {
+            var u = URLComponents(string: "https://lrclib.net/api/" + path)!
+            u.queryItems = q.map { URLQueryItem(name: $0.0, value: $0.1) }
+            guard let url = u.url, let (d, r) = try? await s.data(from: url) else { return (0, nil) }
+            return ((r as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: d))
+        }
+        let exact = await get("get", [("track_name", t.title), ("artist_name", t.artist), ("album_name", t.album), ("duration", String(Int(t.duration.rounded())))])
+        let first = (exact.json as? [String: Any]).flatMap { exact.code == 200 ? found($0) : nil }
+        if let first, first.synced { return first }
+        guard exact.code == 200 || exact.code == 404 else { return nil }
+        // The same song is often there under a shorter title or another album.
+        let more = await get("search", [("track_name", plainTitle(t.title)), ("artist_name", t.artist)])
+        guard more.code == 200 else { return first }
+        let all = more.json as? [[String: Any]] ?? []
+        return best(all, for: t) ?? first ?? plain(all, for: t) ?? Found()
+    }
+
+    private static func found(_ j: [String: Any]) -> Found? {
+        if let s = j["syncedLyrics"] as? String, case let l = parse(s), !l.isEmpty { return Found(lines: l, synced: true) }
+        guard let p = j["plainLyrics"] as? String, !p.isEmpty else { return nil }
+        return Found(lines: p.components(separatedBy: "\n").enumerated().map { LyricLine(id: $0.offset, time: 0, text: $0.element) })
+    }
+
+    /// Only a recording of the same length: in another version the lines would come at the wrong time.
+    static func best(_ all: [[String: Any]], for t: Track) -> Found? {
+        near(all, t).filter { t.duration > 0 && $0.off <= 2.5 }.lazy.compactMap { found($0.entry) }.first(where: \.synced)
+    }
+    /// Words without times are the same in every version of a song.
+    static func plain(_ all: [[String: Any]], for t: Track) -> Found? {
+        near(all, t).lazy.compactMap { j in found(j.entry.filter { $0.key != "syncedLyrics" }) }.first
+    }
+    /// Entries for this song, those with the most similar length first.
+    private static func near(_ all: [[String: Any]], _ t: Track) -> [(entry: [String: Any], off: Double)] {
+        func plain(_ s: String) -> String { plainTitle(s).folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).filter { $0.isLetter || $0.isNumber } }
+        let title = plain(t.title)
+        return all.filter { j in (j["trackName"] as? String).map { let n = plain($0); return n == title || n.contains(title) || (!n.isEmpty && title.contains(n)) } ?? true }
+            .map { ($0, abs((($0["duration"] as? NSNumber)?.doubleValue ?? 0) - t.duration)) }.sorted { $0.off < $1.off }
+    }
+
+    /// Spotify adds things like " - Remastered 2011" and "(feat. Someone)", which the database rarely has.
+    static func plainTitle(_ s: String) -> String {
+        let short = s.replacingOccurrences(of: #"\s+-\s+[^-]*\b(remaster(ed)?|version|edit|mix|mono|stereo)\b.*$"#, with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: #"\s*[(\[](feat\.?|ft\.?|with)\s[^)\]]*[)\]]"#, with: "", options: [.regularExpression, .caseInsensitive])
+        return short.isEmpty ? s : short
     }
 
     static func parse(_ lrc: String) -> [LyricLine] {
@@ -400,7 +477,12 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
         return out.sorted { $0.0 < $1.0 }.enumerated().map { LyricLine(id: $0.offset, time: $0.element.0, text: $0.element.1) }
     }
 
-    func index(at time: Double) -> Int? { synced ? lines.lastIndex { $0.time <= time + 0.2 } : nil }
+    func index(at time: Double) -> Int? { synced ? Self.index(lines, time) : nil }
+    /// About which line it is when nobody wrote down the times. Songs mostly start and end without words.
+    static func guess(_ lines: Int, _ time: Double, _ duration: Double) -> Int? {
+        lines > 0 && duration > 0 ? min(max(Int((time / duration - 0.05) / 0.9 * Double(lines)), 0), lines - 1) : nil
+    }
+    static func index(_ l: [LyricLine], _ time: Double) -> Int? { l.lastIndex { $0.time <= time + 0.2 } }
 }
 
 /// Finds covers without any permission. Each request goes only to the company whose player is in use:

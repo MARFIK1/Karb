@@ -2,7 +2,7 @@ import AppKit
 import ServiceManagement
 import SwiftUI
 
-/// Greets a new user in three short steps. Settings can open it again later.
+/// Greets a new user in a few short steps. Settings can open it again later.
 @MainActor enum WelcomeWindow {
     private static var window: NSWindow?
     private static var closing: NSObjectProtocol?
@@ -49,14 +49,22 @@ struct WelcomeView: View {
     var done: () -> Void = {}
     @ObservedObject private var prefs = Prefs.shared
     @State var choice: StarterSet?
-    @State var step = 1
+    @State var page: Page
+    @StateObject private var apps = AppChoice()
     @State private var asking = false
 
-    init(fresh: Bool, choice: StarterSet? = nil, step: Int = 1, done: @escaping () -> Void = {}) {
+    enum Page { case sets, apps, connections, ready }
+    /// The apps are asked about only when the chosen set shows them.
+    private var pages: [Page] {
+        let d = preview, slots = (d.profiles.first { $0.id == d.activeProfile } ?? d.profiles.first)?.slots ?? []
+        return slots.contains(.launcher) ? [.sets, .apps, .connections, .ready] : [.sets, .connections, .ready]
+    }
+
+    init(fresh: Bool, choice: StarterSet? = nil, page: Page = .sets, done: @escaping () -> Void = {}) {
         self.fresh = fresh
         self.done = done
         _choice = State(initialValue: choice ?? (fresh ? .work : nil))
-        _step = State(initialValue: step)
+        _page = State(initialValue: page)
     }
 
     private var preview: PrefsData {
@@ -67,28 +75,31 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NotchPreview(d: preview).padding(.horizontal, 50) // leaves room for the close button
+            NotchPreview(d: preview, apps: apps.on).padding(.horizontal, 50) // leaves room for the close button
             VStack(alignment: .leading, spacing: 14) {
-                switch step {
-                case 1: sets
-                case 2: connections
-                default: ready
+                switch page {
+                case .sets: sets
+                case .apps: AppChooser(choice: apps)
+                case .connections: connections
+                case .ready: ready
                 }
             }
             .padding(.top, 26)
             Spacer(minLength: 12)
             HStack {
-                Text(tr("%d of 3", step)).foregroundStyle(.secondary).monospacedDigit()
+                Text(tr("%d of %d", (pages.firstIndex(of: page) ?? 0) + 1, pages.count)).foregroundStyle(.secondary).monospacedDigit()
                 Spacer()
-                if step > 1 { Button(tr("Back")) { step -= 1 } }
-                Button(step < 3 ? tr("Continue") : tr("Start using Karb"), action: next).keyboardShortcut(.defaultAction)
+                if page == .apps { Text(apps.note ?? tr("%d of %d chosen", apps.on.count, Launcher.most)).font(.callout).foregroundStyle(apps.note == nil ? .secondary : .primary); Spacer() }
+                if page != .sets { Button(tr("Back")) { go(-1) } }
+                // While searching, Return chooses the first app found instead.
+                Button(page != .ready ? tr("Continue") : tr("Start using Karb"), action: next).keyboardShortcut(page == .apps && !apps.query.isEmpty ? nil : .defaultAction)
             }
             .controlSize(.large)
         }
         .padding(.horizontal, 30).padding(.bottom, 24)
         .frame(width: Self.size.width, height: Self.size.height)
         .confirmationDialog(tr("Replace your current layout?"), isPresented: $asking) {
-            Button(tr("Replace")) { if let choice { prefs.change(tr("Layout replaced with: %@", choice.title)) { choice.apply(to: &$0, fresh: false) } }; step = 2 }
+            Button(tr("Replace")) { if let choice { prefs.change(tr("Layout replaced with: %@", choice.title)) { choice.apply(to: &$0, fresh: false) } }; go(1) }
             Button(tr("Cancel"), role: .cancel) {}
         } message: {
             Text(tr("This changes the icons in the bar, the widgets in “%@” and the island for music. Your notes, tasks and files stay, and you can undo it in Settings.", prefs.currentProfile.name))
@@ -96,25 +107,25 @@ struct WelcomeView: View {
     }
 
     private func next() {
-        switch step {
-        case 1:
+        switch page {
+        case .sets:
             if let choice, !choice.isApplied(to: prefs.d, fresh: fresh) {
                 if !fresh { asking = true; return }
                 apply()
             }
-            step = 2
-        case 2: step = 3
-        default: done()
+            go(1)
+        case .apps: if apps.save(fresh: fresh) { go(1) }
+        case .connections: go(1)
+        case .ready: done()
         }
+    }
+    private func go(_ by: Int) {
+        let all = pages, i = (all.firstIndex(of: page) ?? 0) + by
+        if all.indices.contains(i) { page = all[i] }
     }
     private func apply() { choice?.apply(to: &prefs.d, fresh: fresh) }
 
-    private func heading(_ t: String, _ s: String) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(t).font(.title2.weight(.semibold))
-            Text(s).foregroundStyle(.secondary)
-        }
-    }
+    private func heading(_ t: String, _ s: String) -> some View { WelcomeHeading(title: t, text: s) }
 
     // MARK: Steps
 
@@ -148,7 +159,7 @@ struct WelcomeView: View {
     }
 
     @ViewBuilder private var ready: some View {
-        heading(tr("Ready"), tr("Two things to know:"))
+        heading(tr("Ready"), tr("Good to know:"))
         VStack(spacing: 0) {
             WelcomeRow(icon: "cursorarrow", title: tr("Move the pointer over the notch"), text: tr("It opens, and closes when you leave.")) {}
             Divider()
@@ -160,6 +171,85 @@ struct WelcomeView: View {
                 Toggle(tr("Tell me about new versions"), isOn: $prefs.d.tellUpdates).labelsHidden().toggleStyle(.switch)
             }
         }
+    }
+}
+
+private struct WelcomeHeading: View {
+    let title: String, text: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title).font(.title2.weight(.semibold))
+            Text(text).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// The apps for the island while the user is choosing them. Nothing is kept until `save`.
+@MainActor final class AppChoice: ObservableObject {
+    @Published private(set) var on = Array(Launcher.items.prefix(Launcher.most))
+    @Published var query = ""
+    /// Why a click did nothing.
+    @Published private(set) var note: String?
+    /// The chosen ones, then what is used most, then the rest by name with the system's utilities last. The order stays while choosing.
+    private(set) lazy var all: [String] = {
+        var seen = Set<String>()
+        let rest = Launcher.installed(), tools = rest.filter { $0.contains("/Utilities/") }
+        return (on + DockApps.ranked(DockApps.read(), browser: DockApps.browser).map(\.path) + rest.filter { !tools.contains($0) } + tools).filter { seen.insert($0).inserted }
+    }()
+    var found: [String] { AppSearch.match(query, in: all) }
+
+    func toggle(_ p: String) {
+        note = nil
+        if on.contains(p) { on.removeAll { $0 == p } } else if on.count < Launcher.most { on.append(p) } else { note = tr("Eight fit. Click a chosen one first.") }
+    }
+    /// False when there is nothing to save.
+    func save(fresh: Bool) -> Bool {
+        guard !on.isEmpty else { note = tr("Pick at least one app."); return false }
+        let p = Prefs.shared
+        if on != Array(Launcher.items.prefix(Launcher.most)) { if fresh { p.d.launcherItems = on } else { p.change(tr("Apps changed")) { $0.launcherItems = on } } }
+        return true
+    }
+}
+
+private struct AppChooser: View {
+    @ObservedObject var choice: AppChoice
+    var body: some View {
+        let found = choice.found
+        HStack(alignment: .bottom) {
+            WelcomeHeading(title: tr("Pick your apps"), text: tr("The ones you use most are already chosen."))
+            Spacer()
+            TextField(tr("Search"), text: $choice.query).textFieldStyle(.roundedBorder).frame(width: 150)
+                .onSubmit { if !choice.query.isEmpty, let p = found.first { choice.toggle(p); choice.query = "" } }
+        }
+        ScrollView {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 8), spacing: 4) {
+                ForEach(found, id: \.self) { p in ChoiceCell(path: p, on: choice.on.contains(p)) { choice.toggle(p) } }
+            }.padding(1)
+        }
+        .frame(maxHeight: .infinity)
+        .overlay { if found.isEmpty { Text(tr("No app with this name")).foregroundStyle(.secondary) } }
+        .onAppear { SmallIcons.warm(choice.all) }
+    }
+}
+
+private struct ChoiceCell: View {
+    let path: String, on: Bool, action: () -> Void
+    @State private var hover = false
+    @ObservedObject private var prefs = Prefs.shared
+    var body: some View {
+        let name = Launcher.name(path), shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: action) {
+            VStack(spacing: 3) {
+                SmallIcon(path: path).frame(width: 34, height: 34)
+                Text(name).font(.system(size: 10.5)).lineLimit(1)
+            }
+            .padding(.horizontal, 4).padding(.vertical, 6).frame(maxWidth: .infinity)
+            .background(.primary.opacity(on || hover ? 0.08 : 0), in: shape)
+            .overlay { if on { shape.strokeBorder(prefs.chosenAccent, lineWidth: 2) } }
+            .overlay(alignment: .topTrailing) { if on { Image(systemName: "checkmark.circle.fill").font(.system(size: 14)).symbolRenderingMode(.palette).foregroundStyle(.black, prefs.chosenAccent).padding(4) } }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).onHover { hover = $0 }.help(name).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -219,6 +309,8 @@ struct NotchPreview: View {
     var accent: Color?
     /// Shows only the first few widgets and icons, for a narrow place.
     var compact = false
+    /// The icons to draw in the Apps widget in place of its name.
+    var apps: [String]?
     private var modules: [ModuleID] { d.moduleOrder.filter { !d.disabledModules.contains($0) && (d.developerMode || !$0.forDevelopers) } }
     private var hides: Bool { d.moduleOrder.contains { d.disabledModules.contains($0) && (d.developerMode || !$0.forDevelopers) } }
     private var shape: UnevenRoundedRectangle { UnevenRoundedRectangle(bottomLeadingRadius: 20, bottomTrailingRadius: 20, style: .continuous) }
@@ -229,9 +321,17 @@ struct NotchPreview: View {
         VStack(spacing: 10) {
             HStack(spacing: 7) {
                 ForEach(Array(slots.prefix(compact ? 3 : 5).enumerated()), id: \.offset) { _, w in
-                    VStack(alignment: .leading, spacing: 6) {
-                        Image(systemName: w.icon).font(.system(size: 14)).foregroundStyle(.white)
-                        Text(w.title).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                    Group {
+                        if w == .launcher, let apps {
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 4), spacing: 4) {
+                                ForEach(apps, id: \.self) { SmallIcon(path: $0).aspectRatio(1, contentMode: .fit).frame(height: 19) }
+                            }
+                        } else {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: w.icon).font(.system(size: 14)).foregroundStyle(.white)
+                                Text(w.title).font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)).lineLimit(1).minimumScaleFactor(0.7)
+                            }
+                        }
                     }
                     .padding(.vertical, 10).padding(.horizontal, compact ? 7 : 10)
                     .frame(maxWidth: .infinity, minHeight: 62, alignment: .topLeading)

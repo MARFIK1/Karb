@@ -105,6 +105,8 @@ struct PrefsData: Codable {
     var youtubeMusic = false
     var showLyrics = false
     var lockMusic = true
+    /// The words of the song on the lock screen, which asks LRCLIB for them.
+    var lockLyrics = false
     /// What the closed island shows while music plays, and when nothing else is going on.
     var musicIsland = IslandLayout.large
     var idleIsland = IslandLayout()
@@ -308,6 +310,8 @@ extension PrefsData {
         var result = out ?? PrefsData()
         // From before the switch existed: whoever still shows these modules keeps them.
         if saved["developerMode"] == nil { result.developerMode = ModuleID.allCases.contains { $0.forDevelopers && !result.disabledModules.contains($0) } }
+        // Lyrics used to have one switch for everything.
+        if saved["lockLyrics"] == nil { result.lockLyrics = result.showLyrics }
         for m in ModuleID.allCases where !result.moduleOrder.contains(m) { result.moduleOrder.append(m) }
         return result
     }

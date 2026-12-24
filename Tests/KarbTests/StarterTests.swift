@@ -114,6 +114,10 @@ extension NotchBehaviour {
         #expect(p.enabledModules == StarterSet.work.modules) // only a preview so far
         try await click(first, next.x, next.y)
         #expect(p.enabledModules == StarterSet.music.modules)
+        // The apps: a click on the first one takes it away, and that counts from the next step on.
+        let apps = Launcher.items
+        try await click(first, 65, 262); #expect(Launcher.items == apps)
+        try await click(first, next.x, next.y); #expect(!closed && Launcher.items == Array(apps.dropFirst()))
         try await click(first, next.x, next.y); #expect(!closed)
         try await click(first, next.x, next.y); #expect(closed)
         first.close()
@@ -127,8 +131,8 @@ extension NotchBehaviour {
         again.attachedSheet.map { again.endSheet($0) }
         again.close()
         let keep = open(fresh: false) { closed = true }
-        for _ in 0..<3 { try await click(keep, next.x, next.y) }
-        #expect(closed && p.enabledModules == StarterSet.music.modules)
+        for _ in 0..<4 { #expect(!closed); try await click(keep, next.x, next.y) }
+        #expect(closed && p.enabledModules == StarterSet.music.modules && Launcher.items == Array(apps.dropFirst()))
         keep.close()
     }
 

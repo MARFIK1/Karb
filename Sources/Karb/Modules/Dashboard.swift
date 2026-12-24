@@ -46,6 +46,12 @@ struct DashboardModule: View {
                 VStack(spacing: 7) {
                     // With four widgets there is not enough room for all of it.
                     ViewThatFits(in: .horizontal) {
+                        if w == .launcher {
+                            HStack(spacing: 6) { grip; picker(i, w); FillFromDock(); Spacer(minLength: 0); buttons(i, w, count) }
+                            HStack(spacing: 4) { picker(i, w); FillFromDock(); Spacer(minLength: 0); buttons(i, w, count) }
+                            HStack(spacing: 4) { picker(i, w); FillFromDock(room: .word); Spacer(minLength: 0); buttons(i, w, count) }
+                            HStack(spacing: 2) { picker(i, w, tight: true); FillFromDock(room: .symbol); Spacer(minLength: 0); buttons(i, w, count) }
+                        }
                         HStack(spacing: 6) { grip; picker(i, w); Spacer(minLength: 0); buttons(i, w, count) }
                         HStack(spacing: 0) { picker(i, w, tight: true); Spacer(minLength: 0); buttons(i, w, count) }
                     }.frame(height: 18).contentShape(Rectangle())
@@ -239,7 +245,7 @@ struct MediaWidget: View {
     var body: some View {
         if let t = m.track {
             VStack(spacing: 8) {
-                HStack(spacing: 9) { ArtworkView(size: 40, radius: 8); VStack(alignment: .leading, spacing: 2) { Text(t.title).strong(11.5); Text(t.artist).dim(10.5) }; Spacer(minLength: 0) }
+                HStack(spacing: 9) { ArtworkView(size: 40, radius: 8); VStack(alignment: .leading, spacing: 2) { Text(t.title).strong(11.5); Text(t.artist).dim(10.5) } }.frame(maxWidth: .infinity)
                 TransportView(size: 12)
             }
         } else {

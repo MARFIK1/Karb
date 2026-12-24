@@ -20,7 +20,7 @@ import SwiftUI
         switch p {
         case .general: [item(\.tellUpdates), item(\.hideOverVideo), item(\.showInFullscreen), item(\.screenMode), item(\.hideFromCapture), item(\.virtualNotchWidth), item(\.snoozeMinutes)]
         case .appearance: [item(\.accentHex), item(\.frameMode), item(\.coverButtons), item(\.ambientLight), item(\.liveKeep), item(\.textSize), near(\.widthScale), item(\.verticalNudge)]
-        case .music: [item(\.youtubeMusic), item(\.liveMedia), item(\.lockMusic), item(\.hudTrackChange), item(\.onlineCovers)]
+        case .music: [item(\.youtubeMusic), item(\.liveMedia), item(\.lockMusic), item(\.lockLyrics), item(\.hudTrackChange), item(\.onlineCovers)]
         case .closed: [item(\.musicIsland), item(\.idleIsland), item(\.makeRoom), item(\.hudVolume), item(\.hudBrightness), item(\.hudPower), item(\.liveBluetooth), item(\.liveNotifications), item(\.liveCalendar), item(\.livePomodoro),
                        item(\.notificationGlance), item(\.liveCalendarMinutes), item(\.hudMic), item(\.hudLock)]
         case .open: [item(\.defaultModule), item(\.rememberLastModule), item(\.openOnHover), near(\.hoverDelay), near(\.closeDelay), item(\.haptics), item(\.hideWidgetHeaders)]

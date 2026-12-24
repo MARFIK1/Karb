@@ -13,8 +13,8 @@
 "%d events, %d tasks today" = "%d events, %d tasks today";
 "%d more waiting" = "%d more waiting";
 "%d notifications" = "%d notifications";
+"%d of %d chosen" = "%d of %d chosen";
 "%d of %d" = "%d of %d";
-"%d of 3" = "%d of 3";
 "%d tasks today" = "%d tasks today";
 "%d waiting for you" = "%d waiting for you";
 "1 minute" = "1 minute";
@@ -60,6 +60,8 @@
 "Appearance" = "Appearance";
 "Apple (on this Mac, free)" = "Apple (on this Mac, free)";
 "Apple translation needs macOS 15. Choose Ollama or OpenAI in Settings." = "Apple translation needs macOS 15. Choose Ollama or OpenAI in Settings.";
+"Apps changed" = "Apps changed";
+"Apps taken from the Dock" = "Apps taken from the Dock";
 "Apps" = "Apps";
 "Archive" = "Archive";
 "Arrange it yourself" = "Arrange it yourself";
@@ -182,6 +184,7 @@
 "Drop a .zip file to unzip it." = "Drop a .zip file to unzip it.";
 "Edit on the island" = "Edit on the island";
 "Edit" = "Edit";
+"Eight fit. Click a chosen one first." = "Eight fit. Click a chosen one first.";
 "Empty trash" = "Empty trash";
 "Empty" = "Empty";
 "Entertainment" = "Entertainment";
@@ -197,6 +200,7 @@
 "Favorite" = "Favorite";
 "Files and windows" = "Files and windows";
 "Files dragged to the notch" = "Files dragged to the notch";
+"Fill from the Dock" = "Fill from the Dock";
 "Finish" = "Finish";
 "Focus finished. Time for a break." = "Focus finished. Time for a break.";
 "Focus" = "Focus";
@@ -216,6 +220,7 @@
 "Goal: %d breaks" = "Goal: %d breaks";
 "Goal: %d glasses of water" = "Goal: %d glasses of water";
 "Goal: %d mindful minutes" = "Goal: %d mindful minutes";
+"Good to know:" = "Good to know:";
 "Greek proverb" = "Greek proverb";
 "Green" = "Green";
 "Hands the question back without an answer" = "Hands the question back without an answer";
@@ -249,6 +254,7 @@
 "Karb cannot read the Claude Code settings file, so it left it unchanged." = "Karb cannot read the Claude Code settings file, so it left it unchanged.";
 "Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation." = "Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.";
 "Karb is not listening. Restart it." = "Karb is not listening. Restart it.";
+"Karb sends the title, artist, album and length of the song to lrclib.net to find them. Some songs have none." = "Karb sends the title, artist, album and length of the song to lrclib.net to find them. Some songs have none.";
 "Karb was moved, so Claude Code cannot find it." = "Karb was moved, so Claude Code cannot find it.";
 "Karb will tell you about the next one." = "Karb will tell you about the next one.";
 "Karb will try again later." = "Karb will try again later.";
@@ -280,6 +286,7 @@
 "Look up covers online" = "Look up covers online";
 "Looking for lyrics…" = "Looking for lyrics…";
 "Lyrics from lrclib.net" = "Lyrics from lrclib.net";
+"Lyrics on the lock screen" = "Lyrics on the lock screen";
 "Mac unlocked" = "Mac unlocked";
 "Main display" = "Main display";
 "Make it small" = "Make it small";
@@ -353,6 +360,7 @@
 "Notes" = "Notes";
 "Nothing is playing." = "Nothing is playing.";
 "Nothing planned." = "Nothing planned.";
+"Nothing to change" = "Nothing to change";
 "Nothing to review." = "Nothing to review.";
 "Nothing" = "Nothing";
 "Notifications" = "Notifications";
@@ -392,6 +400,9 @@
 "Permissions" = "Permissions";
 "Pick a set, or continue to keep your layout." = "Pick a set, or continue to keep your layout.";
 "Pick a start. You can change everything later." = "Pick a start. You can change everything later.";
+"Pick at least one app." = "Pick at least one app.";
+"Pick your apps" = "Pick your apps";
+"Picks the apps from your Dock that you use most" = "Picks the apps from your Dock that you use most";
 "Pink" = "Pink";
 "Play a sound when Claude Code asks" = "Play a sound when Claude Code asks";
 "Play a sound" = "Play a sound";
@@ -525,6 +536,7 @@
 "The frame uses the color chosen above." = "The frame uses the color chosen above.";
 "The obstacle is the way." = "The obstacle is the way.";
 "The one used last" = "The one used last";
+"The ones you use most are already chosen." = "The ones you use most are already chosen.";
 "The rest of the time" = "The rest of the time";
 "The token was rejected." = "The token was rejected.";
 "The trash is empty." = "The trash is empty.";
@@ -557,7 +569,6 @@
 "Turn on" = "Turn on";
 "Turning this on adds a PermissionRequest hook to ~/.claude/settings.json and keeps a copy next to it. Karb never answers by itself: without a click, after 5 minutes, or when Karb is closed, Claude Code asks as usual." = "Turning this on adds a PermissionRequest hook to ~/.claude/settings.json and keeps a copy next to it. Karb never answers by itself: without a click, after 5 minutes, or when Karb is closed, Claude Code asks as usual.";
 "Twist gently to each side" = "Twist gently to each side";
-"Two things to know:" = "Two things to know:";
 "Type a city" = "Type a city";
 "Unavailable" = "Unavailable";
 "Under the camera" = "Under the camera";

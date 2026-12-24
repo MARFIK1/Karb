@@ -466,11 +466,12 @@ struct SnapView: View {
 /// A crisp coloured line around the black island. The live mode adds a soft light, drawn behind the island
 /// so the inside stays black.
 struct IslandFrame: View {
+    static let width: CGFloat = 2.5
     let color: Color
     let outline: NotchShape
     let glows: Bool
     var body: some View {
-        outline.stroke(color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
+        outline.stroke(color, style: StrokeStyle(lineWidth: Self.width, lineCap: .round, lineJoin: .round))
             .shadow(color: glows ? color.opacity(0.9) : .clear, radius: 6, y: 1)
             .shadow(color: glows ? color.opacity(0.55) : .clear, radius: 14, y: 3)
             .allowsHitTesting(false)
