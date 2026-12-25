@@ -75,8 +75,10 @@ private struct Doorstep {
 
 @Test func theWayLeadsThroughTheNotchIntoTheFolder() {
     let s = PassScene.place(at: 0), m = PassScene.place(at: PassScene.lift + PassScene.flight / 2), e = PassScene.place(at: PassScene.length)
-    #expect(abs(s.point.x - 122) < 1 && abs(s.point.y - 214) < 1 && s.scale == 1)
-    #expect(abs(m.point.x - 280) < 4 && abs(m.point.y - 112) < 2 && m.scale < 0.65)
+    func near(_ p: CGPoint, _ x: CGFloat, _ y: CGFloat, _ by: CGFloat) -> Bool { hypot(p.x - x, p.y - y) < by }
+    #expect(near(s.point, 122, 214, 1) && s.scale == 1)
+    #expect(near(m.point, 280, 112, 4) && m.scale < 0.65)
+    // Sunk behind the front of the folder.
     #expect(abs(e.point.x - 438) < 1 && e.point.y > 220 && e.way == 1)
     let x = stride(from: 0, through: PassScene.length, by: 0.05).map { PassScene.place(at: $0).point.x }
     #expect(zip(x, x.dropFirst()).allSatisfy { $0 <= $1 + 0.01 })

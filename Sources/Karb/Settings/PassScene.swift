@@ -40,7 +40,7 @@ struct PassScene: View, Animatable {
         let q = min(1, max(0, (time - lift) / flight)), way = q < 0.5 ? 4 * q * q * q : 1 - pow(2 - 2 * q, 3) / 2
         var p = Self.way.trimmedPath(from: 0, to: max(way, 0.0001)).currentPoint ?? start
         // At the end it sinks behind the front of the folder.
-        p.y += max(0, way - 0.9) * 180
+        p.y += CGFloat(max(0, way - 0.9) * 180)
         let small = 0.6, big = 1 + 0.09 * min(1, max(0, time / lift))
         return (p, way < 0.5 ? big - (big - small) * sin(way * .pi) : small - (small - 0.5) * max(0, way * 4 - 3), way)
     }
@@ -51,7 +51,9 @@ struct PassScene: View, Animatable {
             c.scaleBy(x: k, y: k)
             var (at, scale, way) = Self.place(at: time)
             at.x += held.width; at.y += held.height; scale *= 1 - 0.5 * near
-            landscape(c, height: size.height / k, glow: max(0, 1 - abs(at.x - 280) / 90) * (time > 0 ? 1 : 0))
+            // The sun shines brighter while Karb passes in front of it.
+            let away = Double(abs(at.x - 280)), glow: Double = time > 0 ? max(0, 1 - away / 90) : 0
+            landscape(c, height: size.height / k, glow: glow)
             trail(c, done: min(1, max(0, (way - 0.1) * 1.18)))
             if tick > 0 { c.stroke(Self.tickShape.trimmedPath(from: 0, to: tick), with: .color(Color(hex: "#C4582F")), style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)) }
             if !bare { icons(c, at, scale, way) }
