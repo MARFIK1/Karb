@@ -1,0 +1,35 @@
+# Once a day writes down how often Karb was downloaded, into the branch "stats". See scripts/downloads.py.
+name: Downloads
+on:
+  schedule:
+    - cron: "17 21 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [scripts/downloads.py, .github/workflows/downloads.yml]
+permissions:
+  contents: write
+concurrency: downloads
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          S="$RUNNER_TEMP/stats"
+          if git ls-remote --exit-code --heads origin stats >/dev/null; then
+            git fetch -q --depth 1 origin stats && git worktree add -q -B stats "$S" FETCH_HEAD
+          else
+            git worktree add -q --orphan -b stats "$S"
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+          python3 scripts/downloads.py "$S" < "$RUNNER_TEMP/releases.json"
+          cd "$S"
+          git add -A
+          if git diff --cached --quiet; then echo "Nothing new"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Downloads up to $(date -u +%F)"
+          git push -q origin stats
