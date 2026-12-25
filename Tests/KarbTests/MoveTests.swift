@@ -38,7 +38,13 @@ private struct Doorstep {
     // The disk image itself.
     let s = try await Sample(), disk = s.dir.appendingPathComponent("mounted")
     defer { s.clean() }
-    try #require(await Shell.run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-quiet", "-mountpoint", disk.path, s.image.path]).ok)
+    // Now and then macOS is busy with another disk image, see Updater.
+    var mounted = false
+    for _ in 0..<8 where !mounted {
+        mounted = await Shell.run("/usr/bin/hdiutil", ["attach", "-readonly", "-nobrowse", "-noautoopen", "-quiet", "-mountpoint", disk.path, s.image.path]).ok
+        if !mounted { try await Task.sleep(for: .seconds(1)) }
+    }
+    try #require(mounted)
     #expect(Mover.isPassing(disk.appendingPathComponent("Karb.app")) && !Mover.isPassing(s.app))
     await Shell.run("/usr/bin/hdiutil", ["detach", "-force", "-quiet", disk.path])
 }
