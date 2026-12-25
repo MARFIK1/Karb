@@ -59,7 +59,12 @@ extension NotchBehaviour {
 
     /// Working out all the words of the song for every step of the way took most of the power that Karb used on the lock screen.
     @Test func onlyWordsNearTheSpotAreDrawn() async throws {
-        let lines = (0..<200).map { LyricLine(id: $0, time: Double($0) * 2, text: $0 % 7 == 3 ? "" : $0 % 5 == 0 ? "Line \($0), and it goes on for so long that it needs another row" : "Line \($0)") }
+        func line(_ i: Int) -> LyricLine {
+            var text = "Line \(i)"
+            if i % 7 == 3 { text = "" } else if i % 5 == 0 { text += ", and it goes on for so long that it needs another row" }
+            return LyricLine(id: i, time: Double(i) * 2, text: text)
+        }
+        let lines: [LyricLine] = (0..<200).map(line)
         let v = GlidingLines.LinesView(), w = panel(CGSize(width: 348, height: 150), v), words = GlidingLines.Words(lines: lines)
         defer { w.close() }
         var clicked: Int?
@@ -69,7 +74,9 @@ extension NotchBehaviour {
         func bright() -> [Int] { v.rows.filter { $0.value.opacity > 0.9 }.keys.sorted() }
         func texts() -> [String] { (v.accessibilityChildren() ?? []).compactMap { ($0 as? NSAccessibilityElement)?.accessibilityValue() as? String } }
         #expect(v.rows.count < 9 && bright() == [40], "\(v.rows.keys.sorted())")
-        #expect(texts().contains { $0.hasPrefix("Line 40,") } && texts().count == v.rows.count - v.rows.keys.count { $0 % 7 == 3 })
+        let silent = v.rows.keys.filter { $0 % 7 == 3 }.count
+        #expect(texts().contains { $0.hasPrefix("Line 40,") })
+        #expect(texts().count == v.rows.count - silent)
         // One step needs only the line that comes into sight.
         let before = v.rows
         v.show(words, place: 41, dimmed: false, still: false)
@@ -112,7 +119,8 @@ extension NotchBehaviour {
         let about = LyricsService.begins(plain, timed: false, 200)
         for i in 1..<40 { #expect(LyricsService.about(plain, about[i] + 0.01, 200) == i && LyricsService.about(plain, about[i] - 0.01, 200) == i - 1) }
         let now = Date.now
-        #expect(Moments(dates: [now + 3, now - 1, now + 2]).entries(from: now, mode: .normal) == [now, now + 2, now + 3])
+        let dates: [Date] = [now + 3, now - 1, now + 2], then: [Date] = [now, now + 2, now + 3]
+        #expect(Moments(dates: dates).entries(from: now, mode: .normal) == then)
     }
 
     /// Also after going to another place in the song and after a pause.

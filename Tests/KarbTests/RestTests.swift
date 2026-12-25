@@ -9,8 +9,10 @@ private typealias Grab = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unma
 extension NotchBehaviour {
     @Test func theClockOfASongStopsWithIt() {
         let now = Date.now
-        #expect(Array(Ticks(every: 0.5, on: true).entries(from: now, mode: .normal).prefix(3)) == [now, now.addingTimeInterval(0.5), now.addingTimeInterval(1)])
-        #expect(Array(Ticks(every: 0.5, on: false).entries(from: now, mode: .normal).prefix(3)) == [now])
+        func first(_ on: Bool) -> [Date] { Array(Ticks(every: 0.5, on: on).entries(from: now, mode: .normal).prefix(3)) }
+        let three: [Date] = [now, now + 0.5, now + 1]
+        #expect(first(true) == three)
+        #expect(first(false) == [now])
     }
 
     /// Under the lock screen the island cannot be seen, and Macs often play music there for hours.
@@ -213,6 +215,7 @@ extension NotchBehaviour {
     }
 
     @Test func timesOfASongAreWrittenAsBefore() {
-        #expect([0, 5.4, 9.6, 59.6, 83, 600, 3599.4, 3661, 36_000, -3].map(mmss) == ["0:00", "0:05", "0:10", "1:00", "1:23", "10:00", "59:59", "1:01:01", "10:00:00", "0:00"])
+        let times: [(Double, String)] = [(0, "0:00"), (5.4, "0:05"), (9.6, "0:10"), (59.6, "1:00"), (83, "1:23"), (600, "10:00"), (3599.4, "59:59"), (3661, "1:01:01"), (36_000, "10:00:00"), (-3, "0:00")]
+        for (t, s) in times { #expect(mmss(t) == s) }
     }
 }
