@@ -17,7 +17,10 @@ No account, no trial, no tracking. macOS 14 or later; Macs without a notch get a
 
 **[See every step with pictures](docs/install.md)**
 
-Move the pointer over the notch to open it. Right-click it, or use the menu bar icon, for Settings.
+Move the pointer over the notch to open it. Right-click it for Settings and to quit, or use Karb's icon in the menu bar: a small rectangle with a thicker bar at the top.
+
+**New versions** come with one click: Settings → General → **Check now**, then **Update**. Karb downloads the new version, restarts and
+keeps your settings. Version 0.4 and older cannot do this yet, so [install the newest one by hand](docs/install.md#later-getting-a-newer-version) once more.
 
 ## Build from source
 
@@ -34,7 +37,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 ![Customizing the open notch](docs/customize.png)
 
-- **First start:** pick a set (Music, Work and study or Minimal) and Karb shows only its modules. The rest wait under "…" in the
+- **First start:** choose English or Polish, then pick a set (Music, Work and study or Minimal) and Karb shows only its modules. The rest wait under "…" in the
   open notch. Then pick up to eight apps; the ones you use most are already chosen. Settings → General → Starter sets opens this choice again.
 - **Island:** Settings → Closed island. Pick a ready-made layout, or drag the cover, title, buttons, progress, clock, date, battery, weather, CPU or next event
   to the left, to the right or under the camera. There is one layout for music and one for the rest of the time.
@@ -46,7 +49,7 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
   you turn it on in Settings → Music, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
   other browsers based on Chromium, not in Firefox.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen, and shrinks into the menu bar while a window, such as a browser with its tabs, is under it.
-- **Language:** Karb speaks the language of your Mac, English or Polish. Settings → General → Language changes only Karb.
+- **Language:** Karb starts in the language of your Mac, English or Polish. Settings → General → Language changes it at once, and only in Karb.
 - **Text size:** Settings → Appearance makes everything on the island larger, with lighter greys.
 - **Keyboard:** set a shortcut for opening the notch in Settings → Keyboard shortcuts. In the open notch, arrows move an outline, Return runs what it is on and Esc closes.
 - **Less motion:** with Reduce motion on in System Settings → Accessibility → Motion, the notch fades in and out instead of growing.
@@ -95,7 +98,8 @@ Everything is optional and asked for only when you turn a feature on.
 Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. To choose the first apps for the dashboard, Karb looks at your Dock and
 on how many days macOS says you used them; this stays on your Mac. Karb contacts the network only for
 the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title, artist, album and length of the song), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
-the translation server you choose, and GitHub once a day when **Tell me about new versions** is on (off by default; it only asks for the number of the newest version).
+the translation server you choose, and GitHub when you click **Check now**, or once a day when **Tell me about new versions** is on (off by default). Karb only asks what the newest version is, and
+downloads it only after you click **Update**.
 
 Claude Code and code reviews appear after you turn on **Programming tools** in Settings → General.
 Answering Claude Code from the notch is off until you turn it on in Settings → Tools → Claude Code. That adds a `PermissionRequest`
@@ -103,8 +107,10 @@ hook to `~/.claude/settings.json` (a copy is kept as `settings.json.karb-backup`
 your user can open, and prints a decision only after a click; otherwise Claude Code asks as usual. When you answer in Claude
 Code instead, Karb sees that in the session's transcript and takes the question down.
 
-Karb is signed ad hoc, so macOS may forget the Accessibility permission after an update or a rebuild. If window layouts stop
-working, click **Repair** in Settings → Files and windows. Set `SIGN_ID` to sign your own builds with a certificate.
+Karb is signed with a key of its own and not with one from Apple. That is why macOS blocks the first start, and also why your permissions
+stay after an update: Karb installs only a version signed with the same key. Builds you make yourself are signed ad hoc, so macOS may forget the Accessibility
+permission after each of them. If window layouts stop working, click **Repair** in Settings → Files and windows. `scripts/signing-key.sh` makes a key for
+your own builds, and `SIGN_ID` signs them with a certificate you already have.
 
 ## Development
 

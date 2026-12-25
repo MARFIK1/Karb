@@ -3,7 +3,7 @@ import SwiftUI
 /// One thing the collapsed notch can show.
 struct LiveItem: Identifiable, Equatable {
     enum Kind: Equatable {
-        case media, pomodoro, idle
+        case media, pomodoro, idle, update
         case permission(Int)
         case event(EventItem)
         case notice(icon: String, image: NSImage?, text: String)
@@ -20,7 +20,7 @@ struct LiveItem: Identifiable, Equatable {
 
     var wing: CGFloat {
         switch kind {
-        case .media, .idle, .permission: 38
+        case .media, .idle, .permission, .update: 38
         case .pomodoro, .event: 58
         case .notice: 54
         case .level: 84
@@ -32,13 +32,19 @@ struct LiveItem: Identifiable, Equatable {
 @MainActor final class LiveCenter: ObservableObject {
     static let shared = LiveCenter()
     @Published private(set) var notice: LiveItem?
+    /// Something about a new version of Karb, see UpdateIsland.
+    @Published private(set) var update = false
+    /// A light runs around the island.
+    @Published private(set) var light = false
+    private var updateExpiry: Task<Void, Never>?
     @Published private var rotation = 0
     private var expiry: Task<Void, Never>?
     private var timer: Timer?
 
     func start() {
         guard !Demo.active else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 7, repeats: true) { [weak self] _ in Task { @MainActor in self?.rotation += 1 } }
+        timer = Timer.scheduledTimer(withTimeInterval: 7, repeats: true) { [weak self] _ in Task { @MainActor in if let self, self.activities.count > 1 { self.rotation += 1 } } }
+        timer?.tolerance = 1
     }
 
     var current: LiveItem? {
@@ -46,6 +52,7 @@ struct LiveItem: Identifiable, Equatable {
             return LiveItem(id: "permission", kind: .permission(PermissionCenter.shared.pending.count), below: tr("%@: Claude asks about %@", p.project, p.tool))
         }
         if let notice { return notice }
+        if update { return LiveItem(id: "update", kind: .update) }
         let a = activities
         if a.isEmpty { return Prefs.shared.d.idleIsland.isEmpty ? nil : LiveItem(id: "idle", kind: .idle) }
         return a[rotation % a.count]
@@ -77,4 +84,26 @@ struct LiveItem: Identifiable, Equatable {
         }
     }
     func demo(_ i: LiveItem?) { notice = i }
+
+    /// Stays until hideUpdate() when no time is given.
+    func showUpdate(_ seconds: Double? = nil) {
+        updateExpiry?.cancel()
+        withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) { update = true }
+        guard let seconds else { return }
+        updateExpiry = Task {
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { hideUpdate() }
+        }
+    }
+    func hideUpdate() {
+        updateExpiry?.cancel()
+        withAnimation(.spring(response: 0.36, dampingFraction: 0.86)) { update = false }
+    }
+    /// Returns when the light has gone round. With Reduce motion there is none.
+    func runLight() async {
+        guard !Motion.shared.reduced else { return }
+        withAnimation(.easeOut(duration: 0.15)) { light = true }
+        try? await Task.sleep(for: .seconds(IslandLight.duration))
+        withAnimation(.easeOut(duration: 0.2)) { light = false }
+    }
 }

@@ -17,43 +17,147 @@ struct LoginToggle: View {
 struct UpdateRows: View {
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var u = UpdateService.shared
+    @ObservedObject private var s = SettingsState.shared
+    static let fold = "general.news"
+    private var open: Bool { s.open.contains(Self.fold) }
     var body: some View {
+        // Always here, so that nobody has to find a switch first.
+        LabeledContent {
+            HStack { buttons }.fixedSize()
+        } label: {
+            // The words change at once, or the old and the new ones would lie on top of each other during the shake.
+            Group { Text(state.0); Text(state.1) }.animation(nil, value: problem == nil)
+        }
+        .modifier(Shake(times: problem == nil ? 0 : 1))
+        .animation(problem == nil ? nil : Motion.calm(.linear(duration: 0.4)), value: problem == nil)
+        if open, !working, !u.news.isEmpty { NewsList(news: u.news) }
         Toggle(isOn: $prefs.d.tellUpdates) {
             Text(tr("Tell me about new versions"))
-            Text(tr("Asks GitHub once a day for the number of the newest version. Sends nothing about you. Karb never installs anything by itself."))
+            Text(tr("Asks GitHub once a day for the number of the newest version. Sends nothing about you. Karb installs it only after you click Update."))
         }
-        if prefs.d.tellUpdates {
-            LabeledContent {
-                if let v = u.available {
-                    Button(tr("Skip this one")) { u.skip(v) }
-                    Button(tr("Open download page")) { NSWorkspace.shared.open(UpdateService.page) }
-                } else { Button(tr("Check now")) { u.checkNow() }.disabled(u.busy) }
-            } label: { Text(state.0); Text(state.1) }
+        if u.lostAccess { AccessRow(title: tr("Window layouts need one click"), text: tr("macOS forgot this permission after the update."), button: tr("Repair")) }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if u.stage == .restarting { EmptyView() } else {
+            if !working, problem == nil {
+                if let v = u.available { Button(tr("Skip")) { u.skip(v) } }
+                if !u.news.isEmpty { Button(open ? tr("Hide") : tr("What is new")) { withAnimation(.easeOut(duration: 0.2)) { if open { s.open.remove(Self.fold) } else { s.open.insert(Self.fold) } } } }
+            }
+            if u.available == nil { if u.stage != .done { Button(tr("Check now")) { u.checkNow() }.disabled(u.busy) } } else {
+                if !u.installable || byHand { Button(tr("Open download page")) { NSWorkspace.shared.open(UpdateService.page) } }
+                if u.installable { UpdateButton(again: problem != nil, value: progress) { working ? u.cancel() : u.update() } }
+            }
         }
     }
+
+    private var progress: Double? { if case .working(let p) = u.stage { p } else { nil } }
+    private var working: Bool { progress != nil }
+    private var problem: UpdateProblem? { if case .failed(let p) = u.stage { p } else { nil } }
+    /// Trying again would not help on its own.
+    private var byHand: Bool { switch problem { case .place, .needs, .notStarted, .wrongFile: true; default: false } }
+
     private var state: (String, String) {
+        switch u.stage {
+        case .working: return (tr("Updating to %@", u.latest ?? ""), tr("Karb does the rest by itself."))
+        case .restarting: return (tr("Restarting Karb"), tr("Your settings stay."))
+        case .done: return (tr("You have the newest version, %@", u.current), tr("Updated just now"))
+        case .failed(let p): return (tr("The update did not work"), why(p))
+        case .none, .moved: break
+        }
         if let v = u.available { return (tr("Karb %@ is available", v), tr("You have %@.", u.current)) }
         if u.busy { return (tr("Checking…"), tr("You have %@.", u.current)) }
-        if u.failed { return (tr("Could not reach GitHub"), tr("Karb will try again later.")) }
-        guard let c = u.checked, let v = u.latest else { return (tr("Not checked yet"), tr("You have %@.", u.current)) }
-        if v == u.skipped, UpdateService.newer(v, than: u.current) { return (tr("You skipped %@", v), tr("Karb will tell you about the next one.")) }
+        if u.failed { return (tr("Could not reach GitHub"), prefs.d.tellUpdates ? tr("Karb will try again later.") : tr("You have %@.", u.current)) }
+        guard let c = u.checked, let v = u.latest else { return (tr("You have Karb %@", u.current), tr("See whether there is a newer one.")) }
+        if v == u.skipped, UpdateService.newer(v, than: u.current) { return (tr("You skipped %@", v), prefs.d.tellUpdates ? tr("Karb will tell you about the next one.") : tr("You have %@.", u.current)) }
         return (tr("You have the newest version, %@", u.current), c.isToday ? tr("Checked today at %@", c.clock) : tr("Checked on %@", c.day(.dateTime.day().month())))
     }
+    private func why(_ p: UpdateProblem) -> String {
+        switch p {
+        case .offline: tr("GitHub could not be reached. You still have %@.", u.current)
+        case .wrongFile: tr("The file was not the published one, so Karb did not install it. You still have %@.", u.current)
+        case .place: tr("macOS does not let Karb replace itself here. You still have %@.", u.current)
+        case .needs(let v): tr("The new version needs macOS %@ or later. You still have %@.", v, u.current)
+        case .notStarted: tr("The new version did not start, so Karb brought %@ back.", u.current)
+        case .other: tr("Something went wrong. You still have %@.", u.current)
+        }
+    }
+}
+
+/// Starts the update, and then shrinks into a ring that shows how far it is. A click on the ring stops it.
+struct UpdateButton: View {
+    var again = false
+    /// From 0 to 1 while the update is on its way.
+    let value: Double?
+    let action: () -> Void
+    @State private var hover = false
+    @ObservedObject private var prefs = Prefs.shared
+    var body: some View {
+        let busy = value != nil
+        Button(action: action) {
+            ZStack {
+                Capsule().fill(prefs.accent.opacity(busy ? 0 : hover ? 0.85 : 1))
+                Text(again ? tr("Try again") : tr("Update")).fontWeight(.medium).foregroundStyle(.black).lineLimit(1).fixedSize().contentTransition(.identity).animation(nil, value: again)
+                    .padding(.horizontal, busy ? 0 : 12).frame(width: busy ? 22 : nil).opacity(busy ? 0 : 1)
+                UpdateRing(value: value ?? 0, size: 19, line: 2.4, color: prefs.accent, track: .secondary.opacity(0.35)) {
+                    RoundedRectangle(cornerRadius: 1.5).fill(hover ? AnyShapeStyle(.primary) : AnyShapeStyle(prefs.accent)).frame(width: 6, height: 6)
+                }
+                .scaleEffect(busy ? 1 : 0.5).opacity(busy ? 1 : 0)
+            }
+            .fixedSize()
+            .frame(height: 24)
+            .contentShape(Capsule())
+            .animation(Motion.calm(.spring(response: 0.38, dampingFraction: 0.72)), value: busy)
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .help(busy ? tr("Cancel") : "")
+        .accessibilityLabel(busy ? tr("Cancel") : again ? tr("Try again") : tr("Update"))
+        .accessibilityValue(value.map { "\(Int($0 * 100))%" } ?? "")
+    }
+}
+
+/// What a version brings, in the language of the app.
+struct NewsList: View {
+    let news: [News]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(news.enumerated()), id: \.offset) { _, n in
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    // An older Karb or macOS may not know the symbol of a newer version.
+                    Image(systemName: NSImage(systemSymbolName: n.icon, accessibilityDescription: nil) == nil ? "sparkles" : n.icon)
+                        .foregroundStyle(Prefs.shared.accent).frame(width: 22).accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 1) {
+                        if !n.title.isEmpty { Text(n.title) }
+                        if !n.text.isEmpty { Text(n.text).font(.callout).foregroundStyle(n.title.isEmpty ? .primary : .secondary) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                .accessibilityElement(children: .combine)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .transition(.opacity)
+    }
+}
+
+/// A short shake of the head, for something that did not work.
+private struct Shake: GeometryEffect {
+    var times: CGFloat
+    var animatableData: CGFloat { get { times } set { times = newValue } }
+    func effectValue(size: CGSize) -> ProjectionTransform { ProjectionTransform(CGAffineTransform(translationX: 5 * sin(times * .pi * 6) * (1 - times.truncatingRemainder(dividingBy: 1)), y: 0)) }
 }
 
 struct GeneralPane: View {
     @ObservedObject private var prefs = Prefs.shared
-    @State private var restart = false
     var body: some View {
         Section {
             LoginToggle()
             UpdateRows()
-            Picker(tr("Language"), selection: Binding(get: { prefs.d.language }, set: { l in
-                prefs.d.language = l
-                if l == "system" { UserDefaults.standard.removeObject(forKey: "AppleLanguages") } else { UserDefaults.standard.set([l], forKey: "AppleLanguages") }
-                restart = true
-            })) { Text(tr("System")).tag("system"); Text("English").tag("en"); Text("Polski").tag("pl") }
-            if restart { LabeledContent(tr("Restart Karb to change the language.")) { Button(tr("Restart")) { AppDelegate.relaunch() } } }
+            Picker(tr("Language"), selection: Binding(get: { prefs.d.language }, set: { Language.shared.choose($0) })) {
+                Text(tr("System")).tag("system")
+                ForEach(Language.all, id: \.code) { Text($0.name).tag($0.code) }
+            }
             LabeledContent { Button(tr("Choose…")) { WelcomeWindow.show(fresh: false) } } label: {
                 Text(tr("Starter sets"))
                 Text(tr("Opens the welcome screen again. Karb asks before it replaces your layout."))

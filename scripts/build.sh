@@ -1,9 +1,11 @@
 #!/bin/bash
 # Builds build/Karb.app. Needs only the Xcode Command Line Tools.
-#   scripts/build.sh              native build, ad-hoc signature
+#   scripts/build.sh              native build, signed by sign.sh
 #   DEBUG=1 scripts/build.sh      fast incremental build for development
 #   UNIVERSAL=1 scripts/build.sh  Apple Silicon + Intel
 #   SIGN_ID="Developer ID Application: …" scripts/build.sh
+#   VERSION=0.4.9 FEED=file:///…/latest.json scripts/build.sh
+#                                 for trying an update: another number, and another place to look for new versions
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -33,5 +35,7 @@ if [[ ! -f build/AppIcon.icns || scripts/icon.swift -nt build/AppIcon.icns ]]; t
   iconutil -c icns build/AppIcon.iconset -o build/AppIcon.icns
 fi
 cp build/AppIcon.icns "$APP/Contents/Resources/"
-codesign --force --sign "${SIGN_ID:--}" ${SIGN_ID:+--options runtime --entitlements Resources/Karb.entitlements} "$APP"
+if [[ -n "${VERSION:-}" ]]; then plutil -replace CFBundleShortVersionString -string "$VERSION" "$APP/Contents/Info.plist"; fi
+if [[ -n "${FEED:-}" ]]; then plutil -insert KarbFeed -string "$FEED" "$APP/Contents/Info.plist"; fi
+if [[ -n "${SIGN_ID:-}" ]]; then codesign --force --sign "$SIGN_ID" --options runtime --entitlements Resources/Karb.entitlements "$APP"; else scripts/sign.sh "$APP"; fi
 echo "Built $APP"

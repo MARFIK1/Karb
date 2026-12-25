@@ -24,9 +24,13 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
 @MainActor final class NotchController {
     let vm: NotchVM
     let panel: NotchPanel
+    let sensor = PointerSensor(level: NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 2))
     private var openTask: Task<Void, Never>?
     private var closeTask: Task<Void, Never>?
     private var bag: Set<AnyCancellable> = []
+    /// The notch is larger than usual or under the pointer, so somebody has to notice when the pointer leaves.
+    var busy: Bool { vm.mode != .closed || vm.hovering }
+    var onBusy: () -> Void = {}
     /// Replaced in tests.
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
 
@@ -47,9 +51,12 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         panel.ignoresMouseEvents = true
         panel.appearance = NSAppearance(named: .darkAqua)
         vm.keys.current = { [weak vm] in vm?.module }
-        panel.contentView = FlushHostingView(rootView: NotchRootView(vm: vm))
+        // Before it gets its contents: in a window without a size they are laid out in the wrong place, and if the island opens
+        // right then, the way to the right one becomes part of the animation and widgets show outside the black shape.
         place()
+        panel.contentView = FlushHostingView(rootView: Localized { [vm] in NotchRootView(vm: vm) })
         applyPrefs()
+        sensor.orderFrontRegardless()
         panel.orderFrontRegardless()
         vm.$mode.receive(on: RunLoop.main).sink { [weak self] m in
             guard let self else { return }
@@ -57,6 +64,8 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
             if m == .closed, self.panel.isKeyWindow { self.panel.makeFirstResponder(nil); self.panel.resignKey(); if !self.hidden { self.panel.orderFrontRegardless() } }
             self.mouseMoved(self.pointer())
         }.store(in: &bag)
+        LiveCenter.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in self?.placeSensor() }.store(in: &bag)
+        vm.$mode.map { $0 != .closed }.combineLatest(vm.$hovering).map { $0 || $1 }.removeDuplicates().sink { [weak self] in if $0 { self?.onBusy() } }.store(in: &bag)
     }
 
     func place() {
@@ -64,6 +73,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         // On screens with a camera housing the housing centre is authoritative, not the screen centre.
         let mid = vm.screen.auxiliaryTopLeftArea.map { $0.maxX + vm.housing.width / 2 } ?? f.midX
         panel.setFrame(NSRect(x: mid - w / 2, y: f.maxY - h - Prefs.shared.d.verticalNudge, width: w, height: h), display: true)
+        placeSensor()
     }
 
     func applyPrefs() {
@@ -72,6 +82,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         var b: NSWindow.CollectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         b.insert(p.showInFullscreen ? .fullScreenAuxiliary : .fullScreenNone)
         panel.collectionBehavior = b
+        sensor.collectionBehavior = b
         place()
     }
 
@@ -88,6 +99,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         let on = taken || (vm.crowded && clearLooks < 2 && Prefs.shared.d.makeRoom)
         guard on != vm.crowded else { return }
         withAnimation(animated ? .spring(response: 0.34, dampingFraction: 0.86) : nil) { vm.crowded = on }
+        placeSensor()
     }
 
     /// Visible shape in screen coordinates, extended upward so the very top pixel row counts.
@@ -100,6 +112,22 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     /// While a menu is open the notch stays as it is. Every change of it would redraw the menu too, which makes the
     /// pointer stutter, and a menu reaching past the edge does not mean that the user has left.
     static var menuOpen = false
+
+    /// The mouse moves all the time and all over the screen. A closed island that the pointer has already left cares only about
+    /// what is around it. No larger than that: an app loses the pointer for a moment where this begins, and a menu on a web page
+    /// that opens under the pointer would close.
+    private var zone: NSRect {
+        let s = vm.size(.closed), w = min(panel.frame.width, s.width * vm.scale + 120), h = s.height * vm.scale + 40
+        return NSRect(x: panel.frame.midX - w / 2, y: panel.frame.maxY - h, width: w, height: h)
+    }
+    /// The island changes its size with the song or when it makes room for a window.
+    func placeSensor() { let z = zone; if sensor.frame != z { sensor.setFrame(z, display: false) } }
+    func cares(about p: NSPoint) -> Bool {
+        guard !hidden else { return false }
+        guard vm.mode == .closed, !vm.hovering, openTask == nil, panel.ignoresMouseEvents else { return true }
+        let z = zone
+        return p.y > z.minY && p.x > z.minX && p.x < z.maxX
+    }
 
     func mouseMoved(_ p: NSPoint) {
         guard !hidden, !Self.menuOpen else { return }
@@ -213,7 +241,8 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
             openTask?.cancel(); openTask = nil
             panel.ignoresMouseEvents = true
             vm.pinned = false; vm.hovering = false; vm.close()
-        } else { panel.orderFrontRegardless() }
+            sensor.orderOut(nil)
+        } else { sensor.orderFrontRegardless(); panel.orderFrontRegardless() }
         NSAnimationContext.runAnimationGroup({ c in
             c.duration = animated ? 0.25 : 0
             panel.animator().alphaValue = on ? 0 : 1
@@ -223,7 +252,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         if !on { mouseMoved(pointer()) }
     }
 
-    func destroy() { openTask?.cancel(); closeTask?.cancel(); bag = []; panel.close() }
+    func destroy() { openTask?.cancel(); closeTask?.cancel(); bag = []; sensor.close(); panel.finish() }
 }
 
 /// Owns all notches and routes mouse, drag and hot key events to them.
@@ -235,6 +264,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     private var fileDragging = false
     private var bag: Set<AnyCancellable> = []
     private var pointerTimer: Timer?
+    private let watch = PointerWatch()
     private var snoozeTimer: Timer?
     private(set) var snoozedUntil: Date?
     private(set) var hiddenByUser = false
@@ -246,6 +276,9 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     private var roomTimer: Timer?
 
     func start() {
+        watch.sensors = { [weak self] in self?.notches.filter { !$0.hidden }.map { $0.placeSensor(); return $0.sensor } ?? [] }
+        watch.needed = { [weak self] in guard let self else { return false }; let p = NSEvent.mouseLocation; return self.notches.contains { $0.cares(about: p) } }
+        watch.onMove = { [weak self] in self?.moved() }
         rebuild()
         NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)
             .debounce(for: .milliseconds(400), scheduler: RunLoop.main).sink { [weak self] _ in self?.rebuild() }.store(in: &bag)
@@ -260,33 +293,47 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         }
         Prefs.shared.$d.map(\.makeRoom).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.makeRoom() }.store(in: &bag)
         // Windows move without telling anyone. One look takes about a millisecond, and there is none while the island is small anyway.
-        roomTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in Task { @MainActor in self?.makeRoom() } }
-        roomTimer?.tolerance = 0.15
+        lookAtWindows()
+        Display.shared.$seen.dropFirst().filter { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in self?.makeRoom(animated: false); self?.lookAtWindows() }.store(in: &bag)
         MediaService.shared.$playing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
         Prefs.shared.$d.map(\.hideOverVideo).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
 
-        NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification).sink { _ in NotchController.menuOpen = true }.store(in: &bag)
+        NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification).sink { [weak self] _ in NotchController.menuOpen = true; self?.watchPointer() }.store(in: &bag)
 
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]
+        let mask: NSEvent.EventTypeMask = [.leftMouseDown, .leftMouseDragged, .leftMouseUp, .rightMouseDown]
         if let g = NSEvent.addGlobalMonitorForEvents(matching: mask, handler: { [weak self] e in self?.global(e.type) }) { monitors.append(g) }
         if let l = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .leftMouseUp, .keyDown], handler: { [weak self] e in
             guard let self else { return e }
             if e.type == .keyDown {
                 if let n = self.notches.first(where: { $0.panel === e.window }), n.key(e) { return nil }
-            } else if e.type == .leftMouseDown { self.notches.forEach { $0.vm.keys.off() } } else { self.moved() }
+            } else if e.type == .leftMouseDown { self.notches.forEach { $0.vm.keys.off() }; self.watch.follow() } else { self.moved() }
             return e
         }) { monitors.append(l) }
-        // While a notch is open the pointer may leave without another app receiving a move event.
-        pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                guard let self else { return }
-                // This timer rests while a menu is open, so if it runs, there is none.
-                NotchController.menuOpen = false
-                if NSEvent.pressedMouseButtons == 0 { self.notches.filter { $0.vm.mode == .drop || $0.vm.mode == .snap }.forEach { $0.dragEnded() } }
-                if self.notches.contains(where: { $0.vm.mode == .open || $0.vm.hovering }) { self.moved() }
-            }
-        }
+    }
+
+    /// While a notch is open the pointer may leave without another app receiving a move event. A closed one needs no such look,
+    /// so then the clock stops and the Mac can rest.
+    private func watchPointer() {
+        watch.follow()
+        guard pointerTimer == nil else { return }
+        pointerTimer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in Task { @MainActor in self?.lookAtPointer() } }
         pointerTimer?.tolerance = 0.05
+    }
+    private func lookAtPointer() {
+        // This clock rests while a menu is open, so if it runs, there is none.
+        NotchController.menuOpen = false
+        if NSEvent.pressedMouseButtons == 0 { notches.filter { $0.vm.mode == .drop || $0.vm.mode == .snap }.forEach { $0.dragEnded() } }
+        if notches.contains(where: { $0.vm.mode == .open || $0.vm.hovering }) { moved() }
+        if !notches.contains(where: \.busy) { pointerTimer?.invalidate(); pointerTimer = nil; watch.settle() }
+    }
+
+    /// Looks again soon while the Mac is in use, and rarely when nobody has touched it for a while: windows seldom move on their own.
+    private func lookAtWindows() {
+        roomTimer?.invalidate()
+        guard Display.shared.seen else { return }
+        let away = ScreenTimeService.idleSeconds > 5
+        roomTimer = Timer.scheduledTimer(withTimeInterval: away ? 2 : 0.5, repeats: false) { [weak self] _ in Task { @MainActor in self?.makeRoom(); self?.watch.settle(); self?.lookAtWindows() } }
+        roomTimer?.tolerance = away ? 0.5 : 0.15
     }
 
     /// One look at the windows serves all screens.
@@ -295,13 +342,17 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         for n in notches { n.makeRoom({ if seen == nil { seen = Underneath.windows() }; return seen! }, animated: animated) }
     }
 
-    private func moved() { let p = NSEvent.mouseLocation; notches.forEach { $0.mouseMoved(p) } }
+    private func moved() {
+        let p = NSEvent.mouseLocation
+        for n in notches where n.cares(about: p) { n.mouseMoved(p) }
+        watch.settle()
+    }
 
     private func global(_ type: NSEvent.EventType) {
         let p = NSEvent.mouseLocation
         switch type {
-        case .mouseMoved: moved()
         case .leftMouseDown, .rightMouseDown:
+            watch.follow()
             dragCount = NSPasteboard(name: .drag).changeCount
             fileDragging = false
             // A click that only puts away a menu is not meant for what is behind it.
@@ -337,8 +388,13 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         case .builtin: all.filter(\.isBuiltin).isEmpty ? Array(all.prefix(1)) : all.filter(\.isBuiltin)
         }
         notches = chosen.map(NotchController.init)
+        for n in notches {
+            n.onBusy = { [weak self] in self?.watchPointer() }
+            n.sensor.onEnter = { [weak self] in self?.watch.follow(); self?.moved() }
+        }
         checkFullscreen(animated: false)
         makeRoom(animated: false)
+        watch.settle()
     }
 
     // MARK: Hiding

@@ -22,7 +22,8 @@ struct NowPlayingReport: Codable, Equatable {
 
 /// Reads the system's now playing state through the private MediaRemote framework.
 /// Since macOS 15.4 ordinary apps get no answer, but the built-in `osascript` does, so one small
-/// helper process polls it (about 0.1 ms a time) and prints a JSON line whenever something changes.
+/// helper process asks for it and prints a JSON line whenever something changes. It sleeps until macOS reports a change,
+/// and looks on its own now and then in case a report got lost.
 /// Commands can be sent directly. Cover images are not available this way.
 @MainActor final class SystemNowPlaying {
     static let shared = SystemNowPlaying()
@@ -37,6 +38,12 @@ struct NowPlayingReport: Codable, Equatable {
     ObjC.import('Foundation'); ObjC.import('unistd');
     function run() {
       $.NSBundle.bundleWithPath('/System/Library/PrivateFrameworks/MediaRemote.framework/').load;
+      let told = false;
+      try {
+        ObjC.bindFunction('MRMediaRemoteRegisterForNowPlayingNotifications', ['void', ['id']]);
+        $.MRMediaRemoteRegisterForNowPlayingNotifications($.NSOperationQueue.mainQueue.underlyingQueue);
+        told = true;
+      } catch (e) {}
       const R = $.NSClassFromString('MRNowPlayingRequest');
       if (R.isNil()) return;
       const out = $.NSFileHandle.fileHandleWithStandardOutput, P = 'kMRMediaRemoteNowPlayingInfo';
@@ -60,7 +67,9 @@ struct NowPlayingReport: Codable, Equatable {
         } catch (e) {}
         const s = JSON.stringify(r);
         if (s !== last) { last = s; out.writeData($(s + '\\n').dataUsingEncoding($.NSUTF8StringEncoding)); }
-        delay(r.playing ? 0.7 : 1.2);
+        if (told) $.NSRunLoop.currentRunLoop.runModeBeforeDate($.NSDefaultRunLoopMode, $.NSDate.dateWithTimeIntervalSinceNow(4));
+        // Several reports come at once, and the last one counts. This also keeps the loop slow should the wait ever fail.
+        $.usleep(told ? 150000 : 1000000);
       }
     }
     """

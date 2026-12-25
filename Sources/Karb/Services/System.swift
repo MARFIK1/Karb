@@ -53,6 +53,12 @@ enum AudioDevices {
     private var lastMic: Bool?
     private var timer: Timer?
     private typealias GetBrightness = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
+    private typealias TellBrightness = @convention(c) (CGDirectDisplayID, CGDirectDisplayID, @convention(c) (CFNotificationCenter?, UnsafeMutableRawPointer?, CFNotificationName?, UnsafeRawPointer?, CFDictionary?) -> Void) -> Int32
+    private var tellBrightness: TellBrightness?
+    /// The built-in screen, and the one whose changes macOS was asked to report.
+    private var builtin: CGDirectDisplayID?, told: CGDirectDisplayID?
+    /// The brightness changed without a report, so this Mac does not send them.
+    private var missed = false
     private var getBrightness: GetBrightness?
     private lazy var volumeListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in Task { @MainActor in self?.volumeChanged() } }
     private lazy var micListener: AudioObjectPropertyListenerBlock = { [weak self] _, _ in Task { @MainActor in self?.micChanged() } }
@@ -70,9 +76,13 @@ enum AudioDevices {
         AudioObjectAddPropertyListenerBlock(system, &i, .main) { [weak self] _, _ in Task { @MainActor in self?.attachInput() } }
 
         if let h = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_NOW),
-           let p = dlsym(h, "DisplayServicesGetBrightness") { getBrightness = unsafeBitCast(p, to: GetBrightness.self) }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.4, repeats: true) { [weak self] _ in Task { @MainActor in self?.brightnessTick() } }
-        timer?.tolerance = 0.15
+           let p = dlsym(h, "DisplayServicesGetBrightness") {
+            getBrightness = unsafeBitCast(p, to: GetBrightness.self)
+            if let r = dlsym(h, "DisplayServicesRegisterForBrightnessChangeNotifications") { tellBrightness = unsafeBitCast(r, to: TellBrightness.self) }
+            findScreen()
+            NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.findScreen() } }
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.findScreen() } }
+        }
 
         lastCharging = Battery.read()?.onAC
         let src = IOPSNotificationCreateRunLoopSource({ _ in Task { @MainActor in HUDService.shared.powerChanged() } }, nil).takeRetainedValue()
@@ -115,11 +125,39 @@ enum AudioDevices {
         LiveCenter.shared.postLevel(icon: icon, value: m ? 0 : Double(v))
     }
 
+    /// Finds the built-in screen and asks macOS to report changes of its brightness. Until the first report arrives nobody
+    /// knows whether this Mac sends them, so Karb also looks by itself, and stops when it is not needed.
+    private func findScreen() {
+        builtin = NSScreen.screens.first(where: \.isBuiltin)?.displayID
+        if let builtin, told != builtin, let tellBrightness,
+           tellBrightness(builtin, builtin, { _, _, _, _, _ in DispatchQueue.main.async { MainActor.assumeIsolated { HUDService.shared.brightnessReported() } } }) == 0 { told = builtin }
+        lookAtBrightness()
+    }
+    private func brightnessReported() {
+        timer?.invalidate()
+        timer = nil
+        brightnessTick()
+    }
+    private func lookAtBrightness() {
+        timer?.invalidate()
+        timer = nil
+        guard builtin != nil else { return }
+        // Most Macs do report, so a rare look is enough until a change is missed. Nobody presses a key while nobody is there.
+        let away = told != nil && !missed
+        timer = Timer.scheduledTimer(withTimeInterval: away ? 2 : 0.4, repeats: false) { [weak self] _ in Task { @MainActor in
+            guard let self, self.timer != nil else { return }
+            let before = self.lastBrightness
+            self.brightnessTick()
+            if before >= 0, abs(self.lastBrightness - before) > 0.03 { self.missed = true }
+            if Display.shared.awake { self.lookAtBrightness() }
+        } }
+        timer?.tolerance = away ? 0.5 : 0.15
+    }
+
     private func brightnessTick() {
-        guard Prefs.shared.d.hudBrightness, let f = getBrightness,
-              let screen = NSScreen.screens.first(where: \.isBuiltin) else { return }
+        guard Prefs.shared.d.hudBrightness, let f = getBrightness, let builtin else { return }
         var b: Float = 0
-        guard f(screen.displayID, &b) == 0 else { return }
+        guard f(builtin, &b) == 0 else { return }
         defer { lastBrightness = b }
         // Key presses move about 6%; ambient light adjustment drifts in much smaller steps.
         if !ColorScan.shared.active, lastBrightness >= 0, abs(b - lastBrightness) > 0.03 { LiveCenter.shared.postLevel(icon: "sun.max.fill", value: Double(b)) }

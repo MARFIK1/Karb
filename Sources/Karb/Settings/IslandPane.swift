@@ -19,8 +19,8 @@ struct IslandPane: View {
         over = []
     }
 
-    private static let forMusic: [(String, IslandLayout)] = [(tr("Large"), .large), (tr("With progress"), .slim), (tr("Small"), .small)]
-    private static let otherwise: [(String, IslandLayout)] = [(tr("Nothing"), IslandLayout()), (tr("Clock and battery"), IslandLayout(left: [.clock], right: [.battery])), (tr("Date and weather"), IslandLayout(left: [.date], right: [.weather]))]
+    private static var forMusic: [(String, IslandLayout)] { [(tr("Large"), .large), (tr("With progress"), .slim), (tr("Small"), .small)] }
+    private static var otherwise: [(String, IslandLayout)] { [(tr("Nothing"), IslandLayout()), (tr("Clock and battery"), IslandLayout(left: [.clock], right: [.battery])), (tr("Date and weather"), IslandLayout(left: [.date], right: [.weather]))] }
 
     private func ready(_ title: String, _ forMusic: Bool) -> some View {
         let all = forMusic ? Self.forMusic : Self.otherwise

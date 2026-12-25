@@ -1,11 +1,14 @@
-// Draws the pictures for docs/install.md. Run it from the repository after scripts/build.sh:
-//   swift scripts/install-pictures.swift docs
-//   swift scripts/install-pictures.swift docs/pl pl
+// Draws the pictures for docs/install.md. Run it from the repository after scripts/build.sh, with a folder of Karb's own sample pictures:
+//   build/Karb.app/Contents/MacOS/Karb --snapshot shots -AppleLanguages "(en)"
+//   swift scripts/install-pictures.swift docs shots
+//   build/Karb.app/Contents/MacOS/Karb --snapshot shots-pl -AppleLanguages "(pl)"
+//   swift scripts/install-pictures.swift docs/pl shots-pl pl
 // The words are the ones macOS 26 uses. Nothing here is a photo of somebody's screen.
 import AppKit
 import SwiftUI
 
-let polish = CommandLine.arguments.dropFirst(2).first == "pl"
+let polish = CommandLine.arguments.dropFirst(3).first == "pl"
+func shot(_ name: String) -> NSImage { NSImage(contentsOfFile: "\(CommandLine.arguments[2])/\(name).png")! }
 func t(_ english: String, _ inPolish: String) -> String { polish ? inPolish : english }
 
 let accent = Color(red: 1, green: 0.48, blue: 0.2)
@@ -65,15 +68,24 @@ struct Warning: View {
     }
 }
 
-let drag = VStack(spacing: 0) {
-    ZStack { Text("Karb").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(text); HStack { Lights(); Spacer() }.padding(.leading, 16) }.frame(height: 42).background(Color(white: 0.95))
-    HStack(spacing: 26) {
-        VStack(spacing: 8) { Icon(image: karb, size: 100); Text("Karb").font(.system(size: 14)).foregroundStyle(text) }.frame(width: 130)
-        Image(systemName: "arrow.right").font(.system(size: 54, weight: .bold)).foregroundStyle(accent).padding(.bottom, 24)
-        VStack(spacing: 8) { Icon(image: icon("/Applications"), size: 100); Text(t("Applications", "Aplikacje")).font(.system(size: 14)).foregroundStyle(text) }.frame(width: 130)
+/// The window of Karb.dmg, with the picture and the places from Resources/disk. The folder there is a link, which keeps its English name everywhere.
+struct Standing: View {
+    let image: NSImage, name: String, x: CGFloat
+    var body: some View {
+        Icon(image: image, size: 112).position(x: x, y: 214)
+        Text(name).font(.system(size: 13)).foregroundStyle(text).position(x: x, y: 281)
     }
-    .frame(maxWidth: .infinity).padding(.vertical, 30).background(.white)
-}.frame(width: 500).window()
+}
+let drag = VStack(spacing: 0) {
+    HStack(spacing: 14) { Lights(); Text("Karb").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(text); Spacer() }.padding(.leading, 12).frame(height: 32).background(Color(white: 0.95))
+    ZStack {
+        Image(nsImage: shot("disk-window")).resizable().frame(width: 560, height: 400).frame(width: 560, height: 336, alignment: .top).clipped()
+        Standing(image: icon("/Applications"), name: "Applications", x: 438)
+        Standing(image: karb, name: "Karb", x: 122)
+        Pointer().position(x: 146, y: 250)
+    }
+    .frame(width: 560, height: 336)
+}.frame(width: 560).window()
 
 let blocked = Warning(title: t("“Karb” Not Opened", "Rzecz „Karb” nie została otwarta"), words: t("Apple could not verify “Karb” is free of malware that may harm your Mac or compromise your privacy.", "Apple nie może zweryfikować, czy „Karb” nie zawiera szkodliwego oprogramowania, które może uszkodzić Maca lub naruszyć Twoją prywatność."),
     buttons: AnyView(VStack(spacing: 10) { Push(title: t("Done", "Gotowe"), main: true, wide: true).here().zIndex(1); Push(title: t("Move to Trash", "Przenieś do Kosza"), wide: true) }))
@@ -141,14 +153,65 @@ let opening = HStack(spacing: 12) {
     Screen { Image(nsImage: NSImage(contentsOfFile: polish ? "docs/pl/dashboard.png" : "docs/dashboard.png")!).resizable().interpolation(.high).frame(width: 510, height: 150) }.frame(width: 524)
 }
 
+/// A picture of Karb itself, half as large as its dots.
+struct Shot: View {
+    let name: String
+    var body: some View { let i = shot(name), r = i.representations[0]; Image(nsImage: i).resizable().interpolation(.high).frame(width: CGFloat(r.pixelsWide) / 2, height: CGFloat(r.pixelsHigh) / 2) }
+}
+extension View {
+    /// Marks a place in a picture, given in points from its upper left corner.
+    func mark(_ r: CGRect, click: Bool = true) -> some View {
+        overlay(alignment: .topLeading) {
+            Group { if click { Color.clear.frame(width: r.width, height: r.height).here() } else { Color.clear.frame(width: r.width, height: r.height).overlay { Capsule().stroke(accent, lineWidth: 3.5).padding(-6) } } }.offset(x: r.minX, y: r.minY)
+        }
+    }
+}
+let hello = Shot(name: "welcome-1-music").overlay(alignment: .topLeading) { Lights().padding(14) }
+    .mark(CGRect(x: 462, y: 168, width: 128, height: 24), click: false).mark(polish ? CGRect(x: 528, y: 468, width: 62, height: 28) : CGRect(x: 508, y: 468, width: 82, height: 28))
+    .window()
+
+/// Karb's settings: its own picture with a list of the sections beside it.
+struct Section: View {
+    let symbol: String, name: String
+    var on = false
+    var body: some View {
+        HStack(spacing: 9) { Image(systemName: symbol).font(.system(size: 14)).frame(width: 20); Text(name).font(.system(size: 13.5)); Spacer(minLength: 0) }
+            .foregroundStyle(.white.opacity(0.92)).padding(.horizontal, 8).frame(height: 32).background(.white.opacity(on ? 0.16 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+}
+let dark = Color(red: 30 / 255, green: 30 / 255, blue: 30 / 255)
+let update = VStack(spacing: 0) {
+    HStack(spacing: 22) { Lights(); Text(t("General", "Ogólne")).font(.system(size: 15, weight: .bold)).foregroundStyle(.white.opacity(0.92)); Spacer() }.padding(.leading, 18).frame(height: 50)
+    HStack(alignment: .top, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
+            Section(symbol: "gearshape", name: t("General", "Ogólne"), on: true)
+            Section(symbol: "paintpalette", name: t("Appearance", "Wygląd"))
+            Section(symbol: "music.note", name: t("Music", "Muzyka"))
+            Section(symbol: "capsule.inset.filled", name: t("Closed island", "Zamknięta wyspa"))
+            Section(symbol: "rectangle.topthird.inset.filled", name: t("Open island", "Otwarta wyspa"))
+            Section(symbol: "macwindow", name: t("Files and windows", "Pliki i okna"))
+            Section(symbol: "wrench.and.screwdriver", name: t("Tools", "Narzędzia"))
+            Section(symbol: "keyboard", name: t("Keyboard shortcuts", "Skróty klawiszowe"))
+            Section(symbol: "lock.shield", name: t("Permissions", "Uprawnienia"))
+            Spacer(minLength: 0)
+        }
+        .padding(10).frame(width: 208).background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).padding([.leading, .bottom], 8)
+        // The list begins at the height of the sections beside it.
+        Shot(name: "settings-update-available").frame(height: 326, alignment: .top).clipped().mark(polish ? CGRect(x: 465, y: 66, width: 85, height: 19) : CGRect(x: 484, y: 66, width: 66, height: 19)).padding(.top, -20)
+    }
+    .frame(height: 326, alignment: .top).clipped()
+}
+.frame(width: 796).background(dark).window()
+
 @MainActor func save(_ name: String, _ height: CGFloat, _ v: some View) {
     let r = ImageRenderer(content: v.frame(width: 780, height: height).background(LinearGradient(colors: [Color(red: 0.23, green: 0.29, blue: 0.48), Color(red: 0.79, green: 0.55, blue: 0.42)], startPoint: .top, endPoint: .bottom)).environment(\.colorScheme, .light))
     r.scale = 2
     let i = NSBitmapImageRep(cgImage: r.cgImage!)
-    try! i.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("install-\(name).png"))
+    try! i.representation(using: .png, properties: [:])!.write(to: URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent("\(name).png"))
 }
 MainActor.assumeIsolated {
     _ = NSApplication.shared
     NSApp.appearance = NSAppearance(named: .aqua)
-    save("1-drag", 320, drag); save("2-blocked", 380, blocked); save("3-settings", 360, settings); save("4-confirm", polish ? 520 : 490, confirm); save("5-open", 220, opening)
+    save("install-1-drag", 440, drag); save("install-2-blocked", 380, blocked); save("install-3-settings", 360, settings); save("install-4-confirm", polish ? 520 : 490, confirm)
+    save("install-5-hello", 480, hello.scaleEffect(0.82)); save("install-6-open", 220, opening); save("update", 380, update.scaleEffect(0.87))
 }

@@ -473,7 +473,7 @@ struct BluetoothModule: View {
         // A battery level already says that it is connected.
         return d.levels.isEmpty ? Text(tr("Connected")).foregroundStyle(.soft(0.55)) : d.levels.enumerated().reduce(Text("")) { t, e in
             let l = e.element
-            return t + Text(e.offset == 0 ? "" : "  ·  ").foregroundStyle(.soft(0.35)) + Text((l.0.isEmpty ? "" : l.0 + " ") + "\(l.1)%").foregroundStyle(l.1 <= 20 ? .red : .soft(0.85))
+            return t + Text(e.offset == 0 ? "" : "  ·  ").foregroundStyle(.soft(0.35)) + Text((l.0.isEmpty ? "" : (l.0 == BTDevice.box ? tr("Case") : l.0) + " ") + "\(l.1)%").foregroundStyle(l.1 <= 20 ? .red : .soft(0.85))
         }
     }
 }

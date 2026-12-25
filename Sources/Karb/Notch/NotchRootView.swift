@@ -74,15 +74,16 @@ struct NotchRootView: View {
             // black shape and leaves it uncut, and icons show below the closing island.
             ZStack(alignment: .top) { content }
                 .frame(width: size.width, height: size.height, alignment: .top)
-                // While the island opens, SwiftUI can cut this a few points beside the black shape. Black that is wider than the
-                // island is then what shows there, and not widgets on the wallpaper.
-                .background { Color.black.padding(.horizontal, -40) }
+                // While the island opens, SwiftUI can cut this a few points beside or below the black shape. Black that is larger than
+                // the island is then what shows there, and not widgets on the wallpaper.
+                .background { Color.black.padding([.horizontal, .bottom], -40) }
                 .clipShape(shape)
             if let c = ambient.color { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: false).transition(.opacity) }
+            if live.light, !expanded { IslandLight(color: prefs.accent, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true)).transition(.opacity) }
         }
         .frame(width: size.width, height: size.height)
         .contentShape(Rectangle())
-        .onTapGesture { if vm.mode == .closed { vm.open() } }
+        .onTapGesture { if vm.mode == .closed { if live.current?.kind == .update, UpdateService.shared.stage != .moved { SettingsWindow.show(.general) } else { vm.open() } } }
         .contextMenu {
             Button(tr("Settings…")) { SettingsWindow.show() }
             Button(tr("Customize the island…")) { SettingsWindow.show(.closed, fold: "closed.layout") }
@@ -123,6 +124,13 @@ struct CollapsedView: View {
     var body: some View {
         if let item = live.current, let layout = vm.layout(item) {
             IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth).id("\(item.id) \(vm.crowded)").transition(.opacity)
+        } else if let item = live.current, item.kind == .update, !vm.crowded {
+            VStack(spacing: 0) {
+                Color.clear.frame(height: vm.notch.height)
+                UpdateIsland(small: false).frame(height: NotchVM.updateSize.height)
+            }
+            .frame(maxWidth: .infinity)
+            .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.8, anchor: .top)), removal: .opacity.animation(.easeOut(duration: 0.12))))
         } else if let item = live.current {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
@@ -145,6 +153,7 @@ struct CollapsedView: View {
     @ViewBuilder private func left(_ i: LiveItem) -> some View {
         switch i.kind {
         case .media, .idle: EmptyView()
+        case .update: UpdateIsland(small: true)
         case .permission: Image(systemName: "hand.raised.fill").glyph(prefs.accent)
         case .pomodoro: Image(systemName: PomodoroService.shared.phase.icon).glyph(prefs.accent)
         case .event(let e): RoundedRectangle(cornerRadius: 2).fill(e.color).frame(width: 4, height: 16)
@@ -157,6 +166,7 @@ struct CollapsedView: View {
     @ViewBuilder private func right(_ i: LiveItem) -> some View {
         switch i.kind {
         case .media, .idle: EmptyView()
+        case .update: UpdateLabel(small: true)
         case .permission(let n): Text("\(n)").small()
         case .pomodoro: TimelineView(.periodic(from: .now, by: 1)) { t in Text(mmss(PomodoroService.shared.left(at: t.date))).small() }
         case .event(let e): TimelineView(.periodic(from: .now, by: 15)) { t in Text("\(max(0, Int((e.start.timeIntervalSince(t.date) / 60).rounded(.up)))) min").small() }

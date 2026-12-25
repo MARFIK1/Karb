@@ -96,10 +96,16 @@ import SwiftUI
         if case .event = i.kind, crowded ?? self.crowded { return nil }
         return i.below
     }
+    /// The update has a picture and two lines under the camera, or only a small ring beside it when there is no room.
+    static let updateSize = CGSize(width: 300, height: 58)
+    private func updateSize(crowded: Bool) -> CGSize? {
+        guard case .update = LiveCenter.shared.current?.kind, !crowded else { return nil }
+        return CGSize(width: max(Self.updateSize.width, notch.width + 24), height: notch.height + Self.updateSize.height)
+    }
     /// What the closed island would cover below the menu bar if it did not make room, in real points: how wide and how far down.
     var reachBelow: CGSize? {
         guard let i = LiveCenter.shared.current else { return nil }
-        let s = layout(i, crowded: false)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + i.wing * 2, height: notch.height + (below(i, crowded: false) == nil ? 0 : 24))
+        let s = updateSize(crowded: false) ?? layout(i, crowded: false)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + i.wing * 2, height: notch.height + (below(i, crowded: false) == nil ? 0 : 24))
         return s.height > notch.height + 1 ? CGSize(width: s.width * scale, height: (s.height - notch.height) * scale) : nil
     }
 
@@ -118,10 +124,10 @@ import SwiftUI
         case .closed:
             guard let l = LiveCenter.shared.current else {
                 // A little larger than the housing when it has a colour to show.
-                let c: CGFloat = AmbientColorService.shared.color == nil ? 0 : 1
+                let c: CGFloat = AmbientColorService.shared.color == nil && !LiveCenter.shared.light ? 0 : 1
                 return CGSize(width: notch.width + max(c * 12, hovering ? 14 : 0), height: notch.height + max(c * 5, hovering ? 4 : 0))
             }
-            let s = layout(l)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + l.wing * 2, height: notch.height + (below(l) == nil ? 0 : 24))
+            let s = updateSize(crowded: crowded) ?? layout(l)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + l.wing * 2, height: notch.height + (below(l) == nil ? 0 : 24))
             return CGSize(width: s.width + (hovering ? 10 : 0), height: max(s.height, notch.height + lineRoom) + (hovering ? 3 : 0))
         }
     }

@@ -16,3 +16,5 @@ jobs:
       - run: scripts/check-strings.sh
       - run: scripts/test.sh
       - run: scripts/build.sh
+      # A release is signed the same way, only with the real key. Found out here, a problem does not wait for the next release.
+      - run: scripts/signing-key.sh "$RUNNER_TEMP/key.pem" && KARB_SIGNING_FILE="$RUNNER_TEMP/key.pem" scripts/sign.sh build/Karb.app

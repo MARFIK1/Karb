@@ -138,7 +138,7 @@ struct CoverSense {
 
     func stop() {
         timeout?.cancel()
-        panel?.close()
+        panel?.finish()
         panel = nil
         // Leave the brightness alone if it was changed by hand in the meantime.
         if let b = before, let now = brightness, abs(now - raised) < 0.05 { setBrightness(b) }

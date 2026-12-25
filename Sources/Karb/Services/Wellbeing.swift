@@ -106,6 +106,7 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
         c.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.count(); self?.locked = true } }
         c.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.locked = false; self?.last = .now } }
         timer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick() } }
+        timer?.tolerance = 1.5
     }
 
     func activated(_ id: String?) {
@@ -144,10 +145,13 @@ struct AppUsage: Identifiable { var id: String; var name: String; var seconds: D
             .sorted { $0.seconds > $1.seconds }
     }
 
+    /// The names of the apps and categories are kept in the language they were made in.
+    func relabel() { guard !Demo.active else { return }; info = [:]; rebuild() }
+
     private func lookup(_ id: String) -> (String, String) {
         if let c = info[id] { return c }
         guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) else { return (id, tr("Other")) }
-        let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+        let name = Language.appName(url.path)
         let raw = Bundle(url: url)?.object(forInfoDictionaryKey: "LSApplicationCategoryType") as? String ?? ""
         let r = (name, Self.category(raw, id))
         info[id] = r
@@ -198,6 +202,7 @@ struct HealthDay: Codable, Equatable { var breaks = 0; var water = 0; var mindfu
         guard !Demo.active else { return }
         days = Store.load("health.json") ?? [:]
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in Task { @MainActor in self?.tick(15) } }
+        timer?.tolerance = 2
     }
 
     private func tick(_ dt: Double) {
@@ -271,7 +276,7 @@ struct HealthDay: Codable, Equatable { var breaks = 0; var water = 0; var mindfu
         Task { try? await Task.sleep(for: .seconds(20.5)); close() }
     }
 
-    static func close() { windows.forEach { $0.close() }; windows = [] }
+    static func close() { windows.forEach { $0.finish() }; windows = [] }
 }
 
 struct EyeBreakView: View {

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// A window space above the lock screen. macOS has no public way to show anything there, so this uses the
@@ -33,6 +34,7 @@ import SwiftUI
     static let shared = LockScreenMusic()
     private var space: LockScreenSpace?
     private var panel: NSPanel?
+    private var dark: AnyCancellable?
     var locked = false
     var wantsLyrics: Bool { locked && Prefs.shared.d.lockMusic && Prefs.shared.d.lockLyrics }
 
@@ -41,11 +43,19 @@ import SwiftUI
         let c = DistributedNotificationCenter.default()
         c.addObserver(forName: .init("com.apple.screenIsLocked"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { LockScreenMusic.shared.lock() } }
         c.addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in MainActor.assumeIsolated { LockScreenMusic.shared.unlock() } }
+        // Music often plays on for hours while the screen is dark.
+        dark = Display.shared.$awake.dropFirst().receive(on: RunLoop.main).sink { on in
+            MainActor.assumeIsolated { let l = LockScreenMusic.shared; if !on { l.putAway() } else if l.locked { l.lock() } }
+        }
+        // Nobody tells about a Mac that was locked before Karb started, for example again after an update.
+        if Self.macIsLocked { lock() }
     }
+    nonisolated static var macIsLocked: Bool { (CGSessionCopyCurrentDictionary() as? [String: Any])?["CGSSessionScreenIsLocked"] as? Bool == true }
 
-    private func lock() {
+    func lock() {
         locked = true
-        guard Prefs.shared.d.lockMusic else { return }
+        // Most Macs lock themselves only when the screen is dark already. Then the card comes with the light.
+        guard Prefs.shared.d.lockMusic, Display.shared.awake else { return }
         show()
         let m = MediaService.shared
         if let t = m.track { LyricsService.shared.load(t) }
@@ -55,9 +65,10 @@ import SwiftUI
 
     func unlock() {
         locked = false
-        panel?.close()
-        panel = nil
+        putAway()
     }
+    private func putAway() { panel?.finish(); panel = nil }
+    var shown: Bool { panel != nil }
 
     /// The card sits at the bottom, so lyrics make it grow upwards.
     static let size = CGSize(width: 380, height: 370)
@@ -169,7 +180,7 @@ struct LockMusicCard: View {
                     if tall {
                         Sliding(words, key: words.key, way: words.way, distance: 34) { words, leaving in
                             if words.lines.isEmpty { Color.clear } else {
-                                LyricsView(size: 16, anchor: UnitPoint(x: 0.5, y: 0.36), coming: 0.68, room: (50, 100), given: words.lines, frozen: leaving || s.key != key, dimmed: resting, timed: words.timed)
+                                LyricsView(size: 18, given: words.lines, frozen: leaving || s.key != key, dimmed: resting, timed: words.timed)
                             }
                         }.frame(height: 150)
                             // The card needs a moment to make room, and until then the words would lie over the title.

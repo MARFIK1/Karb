@@ -41,12 +41,19 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
 @MainActor enum SettingsWindow {
     private static var window: NSWindow?
+    /// Where it was closed, to open it there again.
+    private static var place: NSRect?
 
     /// `fold` is a group to open as well, such as a tool.
     static func show(_ pane: SettingsPane? = nil, fold: String? = nil) {
         if let pane { SettingsState.shared.pane = pane }
         if let fold { SettingsState.shared.open.insert(fold) }
-        if window == nil { window = make() }
+        if window == nil {
+            let w = make()
+            if let place { w.setFrame(place, display: false) }
+            w.finishWhenClosed { place = window?.frame; window = nil }
+            window = w
+        }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
@@ -56,7 +63,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         w.title = tr("Karb Settings")
         w.isReleasedWhenClosed = false
         w.contentView = NSHostingView(rootView: SettingsView())
-        let bar = NSTitlebarAccessoryViewController(), undo = NSHostingView(rootView: UndoButton())
+        let bar = NSTitlebarAccessoryViewController(), undo = NSHostingView(rootView: Localized { UndoButton() })
         undo.frame.size = undo.fittingSize
         bar.view = undo
         bar.layoutAttribute = .right
@@ -65,18 +72,21 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         return w
     }
     static var isKey: Bool { window?.isKeyWindow ?? false }
+    static var isOpen: Bool { window?.isVisible ?? false }
 }
 
 struct SettingsView: View {
     @ObservedObject private var s = SettingsState.shared
+    @ObservedObject private var language = Language.shared
     var body: some View {
         NavigationSplitView {
             List(SettingsPane.allCases, selection: Binding(get: { s.pane }, set: { if let p = $0 { s.pane = p } })) { p in Label(p.title, systemImage: p.icon).tag(p) }
-                .navigationSplitViewColumnWidth(200)
+                .id(language.code).navigationSplitViewColumnWidth(200)
         } detail: {
-            PaneView(pane: s.pane).navigationTitle(s.pane.title)
+            PaneView(pane: s.pane).id(language.code).navigationTitle(s.pane.title)
         }
         .frame(minWidth: 720, minHeight: 480)
+        .environment(\.locale, regionLocale)
     }
 }
 

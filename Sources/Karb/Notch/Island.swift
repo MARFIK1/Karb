@@ -167,6 +167,7 @@ struct IslandView: View {
     let notch: CGSize
     var screen: CGFloat = .infinity
     @ObservedObject private var m = MediaService.shared
+    @ObservedObject private var display = Display.shared
 
     var body: some View {
         let fit = IslandFit(layout, notch: notch, screen: screen), size = fit.size, big = layout.bigCover
@@ -206,8 +207,8 @@ struct IslandView: View {
                 return t + (i == l.first ? Text("") : Text("  ")) + (i == .title ? Text(s).foregroundColor(.white).fontWeight(.semibold) : Text(s).foregroundColor(.soft(0.6)))
             }.font(.system(size: 11.5)).lineLimit(1).truncationMode(.tail).frame(maxWidth: .infinity, alignment: layout.bigCover == nil ? .center : .leading)
         case .progress:
-            TimelineView(.periodic(from: .now, by: 1)) { t in
-                let d = m.track?.duration ?? 0, p = m.position(at: t.date)
+            TimelineView(Ticks(every: 1, on: m.playing && display.seen)) { t in
+                let d = m.track?.duration ?? 0, p = m.position(at: max(t.date, .now))
                 HStack(spacing: 7) {
                     if layout.extra > 14 { Text(mmss(p)) }
                     Bar(value: d > 0 ? p / d : 0, color: m.tint, height: layout.extra > 14 ? 4 : 3)
@@ -223,18 +224,19 @@ struct IslandView: View {
 struct IslandItemView: View {
     let item: IslandItem
     @ObservedObject private var m = MediaService.shared
+    @ObservedObject private var display = Display.shared
     var body: some View {
         switch item {
         case .cover: ArtworkView(size: 22, radius: 5)
         case .bars: MusicBars(color: m.tint, playing: m.playing).frame(width: 20, height: 14)
         case .title: Text(m.track?.title ?? tr("Title")).strong(11)
         case .artist: Text(m.track?.artist ?? tr("Artist")).dim(11)
-        case .progress: TimelineView(.periodic(from: .now, by: 1)) { t in Bar(value: m.position(at: t.date) / max(m.track?.duration ?? 1, 1), color: m.tint, height: 4) }
+        case .progress: TimelineView(Ticks(every: 1, on: m.playing && display.seen)) { t in Bar(value: m.position(at: max(t.date, .now)) / max(m.track?.duration ?? 1, 1), color: m.tint, height: 4) }
         case .previous: button("backward.fill") { m.previous() }
         case .playPause: button(m.playing ? "pause.fill" : "play.fill") { m.playPause() }
         case .next: button("forward.fill") { m.next() }
-        case .clock: TimelineView(.everyMinute) { t in label(t.date.formatted(date: .omitted, time: .shortened)) }
-        case .date: TimelineView(.everyMinute) { t in label(t.date.formatted(.dateTime.weekday(.abbreviated).day())) }
+        case .clock: TimelineView(.everyMinute) { t in label(t.date.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(regionLocale))) }
+        case .date: TimelineView(.everyMinute) { t in label(t.date.formatted(.dateTime.weekday(.abbreviated).day().locale(regionLocale))) }
         case .battery: BatteryItem()
         case .weather: WeatherItem()
         case .cpu: CPUItem()
@@ -272,6 +274,6 @@ private struct CPUItem: View {
 private struct EventItemView: View {
     @ObservedObject private var c = CalendarService.shared
     var body: some View {
-        if let e = c.next { HStack(spacing: 4) { RoundedRectangle(cornerRadius: 1.5).fill(e.color).frame(width: 3, height: 12); Text(e.start.formatted(date: .omitted, time: .shortened) + " " + e.title).strong(10.5) } } else { Text(tr("No events")).dim(10.5) }
+        if let e = c.next { HStack(spacing: 4) { RoundedRectangle(cornerRadius: 1.5).fill(e.color).frame(width: 3, height: 12); Text(e.start.formatted(Date.FormatStyle(date: .omitted, time: .shortened).locale(regionLocale)) + " " + e.title).strong(10.5) } } else { Text(tr("No events")).dim(10.5) }
     }
 }

@@ -24,6 +24,7 @@ import SwiftUI
         closing = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: w, queue: .main) { _ in
             MainActor.assumeIsolated {
                 closing.map(NotificationCenter.default.removeObserver); closing = nil
+                window?.emptySoon()
                 window = nil
                 NSApp.setActivationPolicy(.accessory)
             }
@@ -37,6 +38,7 @@ import SwiftUI
         front(window)
         return true
     }
+    static func retitle() { window?.title = tr("Welcome to Karb") }
     private static func front(_ w: NSWindow) { NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil) }
     private static func close() { window?.close() }
 }
@@ -48,6 +50,7 @@ struct WelcomeView: View {
     let fresh: Bool
     var done: () -> Void = {}
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var language = Language.shared
     @State var choice: StarterSet?
     @State var page: Page
     @StateObject private var apps = AppChoice()
@@ -75,7 +78,7 @@ struct WelcomeView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            NotchPreview(d: preview, apps: apps.on).padding(.horizontal, 50) // leaves room for the close button
+            NotchPreview(d: preview, apps: apps.on).id(language.code).padding(.horizontal, 50) // leaves room for the close button
             VStack(alignment: .leading, spacing: 14) {
                 switch page {
                 case .sets: sets
@@ -84,6 +87,7 @@ struct WelcomeView: View {
                 case .ready: ready
                 }
             }
+            .id(language.code).environment(\.locale, regionLocale)
             .padding(.top, 26)
             Spacer(minLength: 12)
             HStack {
@@ -130,7 +134,12 @@ struct WelcomeView: View {
     // MARK: Steps
 
     @ViewBuilder private var sets: some View {
-        heading(tr("Welcome to Karb"), fresh ? tr("Pick a start. You can change everything later.") : tr("Pick a set, or continue to keep your layout."))
+        HStack(alignment: .top) {
+            heading(tr("Welcome to Karb"), fresh ? tr("Pick a start. You can change everything later.") : tr("Pick a set, or continue to keep your layout."))
+            Spacer(minLength: 16)
+            Picker(tr("Language"), selection: Binding(get: { language.code }, set: { language.choose($0) })) { ForEach(Language.all, id: \.code) { Text($0.name).tag($0.code) } }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+        }
         HStack(alignment: .top, spacing: 10) { ForEach(StarterSet.allCases) { card($0) } }.fixedSize(horizontal: false, vertical: true)
     }
 
@@ -191,11 +200,15 @@ private struct WelcomeHeading: View {
     /// Why a click did nothing.
     @Published private(set) var note: String?
     /// The chosen ones, then what is used most, then the rest by name with the system's utilities last. The order stays while choosing.
-    private(set) lazy var all: [String] = {
+    var all: [String] {
+        if let o = order, o.language == Language.shared.code { return o.apps }
         var seen = Set<String>()
         let rest = Launcher.installed(), tools = rest.filter { $0.contains("/Utilities/") }
-        return (on + DockApps.ranked(DockApps.read(), browser: DockApps.browser).map(\.path) + rest.filter { !tools.contains($0) } + tools).filter { seen.insert($0).inserted }
-    }()
+        let apps = (on + DockApps.ranked(DockApps.read(), browser: DockApps.browser).map(\.path) + rest.filter { !tools.contains($0) } + tools).filter { seen.insert($0).inserted }
+        order = (Language.shared.code, apps)
+        return apps
+    }
+    private var order: (language: String, apps: [String])?
     var found: [String] { AppSearch.match(query, in: all) }
 
     func toggle(_ p: String) {

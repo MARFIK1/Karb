@@ -1,6 +1,7 @@
 import AppKit
 import ApplicationServices
 import Carbon.HIToolbox
+import Combine
 import SwiftUI
 
 enum AX {
@@ -106,18 +107,29 @@ struct NotificationItem: Identifiable, Equatable { let id = UUID(); var bundle: 
     @Published var items: [NotificationItem] = []
     @Published var unread = 0
     private var timer: Timer?
+    private var bag: Set<AnyCancellable> = []
     private var visible: Set<String> = []
     private var busy = false
+    private var centre: NSRunningApplication?
 
     func start() {
         guard !Demo.active else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 0.8, repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } }
-        timer?.tolerance = 0.3
+        look()
+        Display.shared.$seen.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in MainActor.assumeIsolated { self?.look() } }.store(in: &bag)
+    }
+    /// A banner stays for about five seconds. While nobody can see the island, it is enough not to miss any.
+    private func look() {
+        timer?.invalidate()
+        let soon = Display.shared.seen
+        timer = Timer.scheduledTimer(withTimeInterval: soon ? 0.8 : 4, repeats: true) { [weak self] _ in Task { @MainActor in self?.poll() } }
+        timer?.tolerance = soon ? 0.3 : 0.5
     }
 
     private func poll() {
-        guard !busy, Prefs.shared.isOn(.notifications), AX.trusted,
-              let pid = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first?.processIdentifier else { return }
+        guard !busy, Display.shared.awake, Prefs.shared.isOn(.notifications), AX.trusted else { return }
+        // Looking for it among all apps every time would cost more than reading the banners.
+        if centre == nil || centre!.isTerminated { centre = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first }
+        guard let pid = centre?.processIdentifier else { return }
         busy = true
         DispatchQueue.global(qos: .utility).async {
             let found = Self.banners(pid)

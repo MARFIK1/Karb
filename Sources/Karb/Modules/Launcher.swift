@@ -16,9 +16,9 @@ import SwiftUI
     /// A name short enough to sit under an icon.
     static func name(_ path: String) -> String {
         if path.hasSuffix("/System Settings.app") { return tr("Settings") }
+        if language != Language.shared.code { language = Language.shared.code; names = [:]; searched = [:] }
         if let n = names[path] { return n }
-        var n = FileManager.default.displayName(atPath: path)
-        if n.hasSuffix(".app") { n.removeLast(4) }
+        var n = Language.appName(path)
         for maker in ["Google ", "Microsoft ", "Adobe "] where n.hasPrefix(maker) { n.removeFirst(maker.count) }
         if n.hasSuffix(" Browser") { n.removeLast(8) }
         names[path] = n
@@ -27,9 +27,10 @@ import SwiftUI
 
     /// Everything an app may be called: under its icon, in Finder, and in English.
     static func allNames(_ path: String) -> [String] {
-        if let n = searched[path] { return n }
+        // First, because it forgets the names in another language.
         var all = [name(path)]
-        for n in [FileManager.default.displayName(atPath: path), (path as NSString).lastPathComponent].map({ $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }) where !all.contains(n) { all.append(n) }
+        if let n = searched[path] { return n }
+        for n in [Language.appName(path), (path as NSString).lastPathComponent].map({ $0.hasSuffix(".app") ? String($0.dropLast(4)) : $0 }) where !all.contains(n) { all.append(n) }
         searched[path] = all
         return all
     }
@@ -43,6 +44,7 @@ import SwiftUI
     }
     /// Asked for on every step of a drag, so looked up only once.
     private static var names: [String: String] = [:], searched: [String: [String]] = [:], icons: [String: NSImage] = [:]
+    private static var language = Language.start
 
     static func add(_ paths: [String]) {
         let new = paths.filter { !items.contains($0) }

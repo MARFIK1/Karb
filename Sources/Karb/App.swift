@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// Sample data for screenshots; in this mode nothing is read from or written to the user's data.
@@ -27,18 +28,51 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var item: NSStatusItem?
     private var scheduleTimer: Timer?
+    private var language: AnyCancellable?
+    /// Not while Karb only asks whether to move to Applications. Then there is nothing to save or to set.
+    private var begun = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         installEditMenu()
+        // Everything inside the windows draws itself again. Menus and titles belong to macOS and have to be told.
+        language = Language.shared.$code.dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.installEditMenu(); WelcomeWindow.retitle(); ModuleWindow.retitle(); ScreenTimeService.shared.relabel() }
+        }
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), CommandLine.arguments.count > i + 1 {
             Demo.load()
             Task { await Snapshot.run(to: URL(fileURLWithPath: CommandLine.arguments[i + 1])); NSApp.terminate(nil) }
             return
         }
+        if Demo.active { begin(); return }
+        let app = Bundle.main.bundleURL, id = Bundle.main.bundleIdentifier ?? "-", version = UpdateService.shared.current, others = Mover.others()
+        func offer(_ old: String?) {
+            MoveWindow.show(Move(app, id: id, version: version, old: old)) { [weak self] in
+                // From a disk image macOS picks another place each time, so the answer holds only where Karb can stay.
+                if Updater.canReplace(app) { UserDefaults.standard.set(app.path, forKey: "move.no") }
+                if Mover.others().isEmpty { self?.begin() } else { NSApp.terminate(nil) }
+            }
+        }
+        switch Mover.start(app, version: version, id: id) {
+        case .offer(let old) where UserDefaults.standard.string(forKey: "move.no") != app.path: offer(old)
+        case .open(let there):
+            let c = NSWorkspace.OpenConfiguration()
+            // Both count as the same app, so macOS would otherwise only bring this one, which already runs, to the front.
+            c.createsNewApplicationInstance = !others.contains { $0.bundleURL?.path == there.path }
+            NSWorkspace.shared.openApplication(at: there, configuration: c) { a, _ in
+                let opened = a != nil
+                DispatchQueue.main.async { if opened { NSApp.terminate(nil) } else { offer(nil) } }
+            }
+        default:
+            // A second copy would draw a second notch on top of the first. One that runs from the disk image makes room for this one.
+            if others.isEmpty { begin() } else if Mover.isPassing(app) || others.contains(where: { !($0.bundleURL.map { Mover.isPassing($0) } ?? false) }) { NSApp.terminate(nil) } else {
+                Task { if await Mover.quit(others) { begin() } else { NSApp.terminate(nil) } }
+            }
+        }
+    }
+
+    private func begin() {
+        begun = true
         if Demo.active { Demo.load() } else {
-            // A second copy would draw a second notch on top of the first.
-            let others = NSRunningApplication.runningApplications(withBundleIdentifier: Bundle.main.bundleIdentifier ?? "-").filter { $0 != .current }
-            if !others.isEmpty { NSApp.terminate(nil); return }
             // Set before anything starts, so closing the welcome window at once also leaves a tidy bar.
             if Prefs.shared.fresh { StarterSet.work.apply(to: &Prefs.shared.d, fresh: true) }
             Launcher.start()
@@ -51,11 +85,14 @@ import SwiftUI
         s.menu = m
         item = s
         NotchManager.shared.start()
-        if Prefs.shared.fresh { WelcomeWindow.show(fresh: true) }
+        if !Demo.active { UpdateService.shared.arrive() }
+        guard Prefs.shared.fresh else { return }
+        // Right after the move the island has a word to say first.
+        Task { if UpdateService.shared.stage == .moved { try? await Task.sleep(for: .seconds(3)) }; WelcomeWindow.show(fresh: true) }
     }
 
     /// Opening Karb again while it runs would otherwise seem to do nothing.
-    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { if !WelcomeWindow.raise() { SettingsWindow.show() }; return false }
+    func applicationShouldHandleReopen(_ a: NSApplication, hasVisibleWindows: Bool) -> Bool { if !MoveWindow.raise(), !WelcomeWindow.raise() { settings() }; return false }
 
     private func startServices() {
         CalendarService.shared.start(); TodoStore.shared.start(); NotesStore.shared.start(); ShelfStore.shared.start()
@@ -108,7 +145,7 @@ import SwiftUI
     @objc private func openNotch() { NotchManager.shared.wake(); NotchManager.shared.toggle() }
     @objc private func hideIsland() { NotchManager.shared.toggleHidden() }
     @objc private func snooze() { NotchManager.shared.snooze() }
-    @objc private func settings() { SettingsWindow.show() }
+    @objc private func settings() { if begun { SettingsWindow.show() } }
     @objc private func quit() { NSApp.terminate(nil) }
     /// Takes back typing in a text field, and otherwise the last change to the layout.
     @objc private func undoAny() {
@@ -136,24 +173,15 @@ import SwiftUI
     }
 
     func applicationWillTerminate(_ n: Notification) {
-        guard !Demo.active else { return }
+        guard !Demo.active, begun else { return }
         Prefs.shared.saveNow(); NotesStore.shared.saveNow(); ScreenTimeService.shared.flush(); SystemNowPlaying.shared.stop(); PermissionCenter.shared.stop(); if ColorScan.shared.active { ColorScan.shared.stop() }
-    }
-
-    static func relaunch() {
-        Prefs.shared.saveNow()
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/sh")
-        // The path is passed as an argument, so spaces and quotes in it are safe.
-        p.arguments = ["-c", "sleep 0.7; /usr/bin/open \"$1\"", "sh", Bundle.main.bundlePath]
-        try? p.run()
-        NSApp.terminate(nil)
     }
 }
 
 /// Any module in its own resizable window.
 @MainActor enum ModuleWindow {
     private static var windows: [ModuleID: NSWindow] = [:]
+    static func retitle() { for (m, w) in windows { w.title = m.title } }
     static func toggle(_ m: ModuleID) {
         if let w = windows[m], w.isVisible { w.close(); return }
         let w = windows[m] ?? {
@@ -163,9 +191,10 @@ import SwiftUI
             w.appearance = NSAppearance(named: .darkAqua)
             w.backgroundColor = NSColor(white: 0.08, alpha: 1)
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: ModuleView(module: m).padding(.horizontal, 18).padding(.vertical, 12).frame(minWidth: 640, maxWidth: .infinity, minHeight: 280, maxHeight: .infinity).environment(\.colorScheme, .dark))
+            w.contentView = NSHostingView(rootView: Localized { ModuleView(module: m) }.padding(.horizontal, 18).padding(.vertical, 12).frame(minWidth: 640, maxWidth: .infinity, minHeight: 280, maxHeight: .infinity).environment(\.colorScheme, .dark))
             w.center()
             w.setFrameAutosaveName("module.\(m.rawValue)")
+            w.finishWhenClosed { windows[m]?.setFrameAutosaveName(""); windows[m] = nil }
             windows[m] = w
             return w
         }()
@@ -174,9 +203,11 @@ import SwiftUI
     }
 }
 
-/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|welcome|settings] [--screen 1470x179x32] [--text large|extraLarge]`.
+/// Renders every state with sample data to PNG files: `Karb --snapshot <folder> [--only live|module|move|welcome|settings] [--screen 1470x179x32] [--text large|extraLarge]`.
 /// The groups are independent, so they can run as parallel processes.
 @MainActor enum Snapshot {
+    /// The version that will follow this one.
+    private static var next: String { let n = UpdateService.shared.current.split(separator: ".").map { Int($0) ?? 0 }; return "\(n.first ?? 0).\((n.dropFirst().first ?? 0) + 1).0" }
     private static let ask = #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","session_id":"a","cwd":"/demo/karb","tool_input":{"command":"git push origin shelf-animations","description":"Push the branch","timeout":60000}}"#
     static func run(to dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -197,6 +228,12 @@ import SwiftUI
             lc.demo(i); await shot(n, height: 100)
         }
         lc.demo(nil)
+        let u = UpdateService.shared
+        for (n, s) in [("new", .none), ("working", .working(0.64)), ("ready", .restarting), ("done", .done), ("moved", .moved)] as [(String, UpdateService.Stage)] {
+            u.demo(s, Release(version: next)); lc.demo(LiveItem(id: "update", kind: .update)); await shot("update-\(n)", height: 130)
+            if n == "working" || n == "moved" { vm.crowded = true; await shot(n == "moved" ? "moved-crowded" : "update-crowded", height: 100); vm.crowded = false }
+        }
+        u.demo(.none); lc.demo(nil)
         lc.demo(LiveItem(id: "media", kind: .media)); vm.crowded = true; await shot("island-crowded", height: 100); vm.crowded = false; lc.demo(nil)
         for (n, l) in [("slim", IslandLayout.slim), ("small", .small), ("mixed", IslandLayout(left: [.previous, .playPause, .next], right: [.cover, .bars], below: [.title, .progress, .clock, .battery, .weather]))] {
             Prefs.shared.d.musicIsland = l; lc.demo(LiveItem(id: "media", kind: .media)); await shot("island-\(n)", height: 110)
@@ -256,6 +293,17 @@ import SwiftUI
         Prefs.shared.d.profiles[0].slots = [.weather, .tasks, .pomodoro, .system]; await shot("dashboard-2", height: 260)
         Prefs.shared.d.profiles[0].slots = [.health, .dayProgress, .screenTime, .quote]; await shot("dashboard-3", height: 260)
         }
+        if want("move") {
+            // The picture behind the icons in the window of the disk image. It goes on further down, where other versions of macOS have a lower title bar.
+            await save(PassScene(bare: true), CGSize(width: PassScene.size.width, height: 400), dir.appendingPathComponent("disk-window.png"))
+            for (n, t, k) in [("start", 0, 0), ("up", 0.5, 0), ("pass", PassScene.lift + PassScene.flight / 2, 0), ("down", 0.98, 0), ("folder", 1.08, 0), ("end", PassScene.length, 1)] as [(String, Double, Double)] {
+                await save(PassScene(time: t, tick: k), PassScene.size, dir.appendingPathComponent("move-\(n).png"))
+            }
+            for (n, s, old) in [("new", .asking, nil), ("old", .asking, "0.4.0"), ("done", .done, nil), ("failed", .failed, nil)] as [(String, Move.Stage, String?)] {
+                let m = Move(Bundle.main.bundleURL, id: "app.karb.Karb", version: UpdateService.shared.current, old: old)
+                await save(MoveView(move: m).background(Color(nsColor: .windowBackgroundColor)), MoveView.size, dir.appendingPathComponent("move-window-\(n).png")) { m.demo(s) }
+            }
+        }
         if want("welcome") {
         func welcome(_ name: String, _ v: WelcomeView) async { await save(v.background(Color(nsColor: .windowBackgroundColor)), WelcomeView.size, dir.appendingPathComponent("welcome-\(name).png")) }
         for s in StarterSet.allCases { await welcome("1-\(s.rawValue)", WelcomeView(fresh: true, choice: s)); await welcome("2-\(s.rawValue)", WelcomeView(fresh: true, choice: s, page: .connections)) }
@@ -291,10 +339,20 @@ import SwiftUI
             }
             state.open = []; Prefs.shared.d.developerMode = false
             Prefs.shared.d.tellUpdates = true
-            for (name, new) in [("newest", "0.0.1"), ("available", "99.4")] {
-                UpdateService.shared.ask = { new }; await UpdateService.shared.check()
-                await save(PaneView(pane: .general).frame(width: 580, height: 420).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 420), dir.appendingPathComponent("settings-update-\(name).png"))
+            let sum = "sha256:" + String(repeating: "0", count: 64), text = "## What is new\n- **Update with one click:** Karb downloads the new version and restarts by itself. <!-- arrow.down.circle -->\n- **Longer on battery:** Karb rests when nothing is playing. <!-- battery.75percent -->\n## Co nowego\n- **Aktualizacja jednym kliknięciem:** Karb pobiera nową wersję i sam uruchamia się ponownie. <!-- arrow.down.circle -->\n- **Dłużej na baterii:** Karb odpoczywa, gdy nic nie gra. <!-- battery.75percent -->"
+            func offer(_ v: String) -> Release? {
+                let file: [String: Any] = ["name": "Karb.dmg", "browser_download_url": "https://github.com/MARFIK1/Karb/releases/download/v\(v)/Karb.dmg", "size": 6_000_000, "digest": sum]
+                return (try? JSONSerialization.data(withJSONObject: ["tag_name": "v" + v, "body": text, "assets": [file]] as [String: Any])).flatMap { Release(github: $0) }
             }
+            let u = UpdateService.shared
+            for (name, new, stage, open) in [("newest", "0.0.1", .none, false), ("available", next, .none, false), ("news", next, .none, true), ("working", next, .working(0.64), false), ("restarting", next, .restarting, false),
+                                             ("failed", next, .failed(.offline), false), ("place", next, .failed(.place), false), ("done", u.current, .done, true)] as [(String, String, UpdateService.Stage, Bool)] {
+                u.ask = { if let r = offer(new) { r } else { throw URLError(.unknown) } }; await u.check(); u.demo(stage)
+                state.open = open ? [UpdateRows.fold] : []
+                await save(PaneView(pane: .general).frame(width: 580, height: 460).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 460), dir.appendingPathComponent("settings-update-\(name).png"))
+            }
+            u.demoUnchecked(); state.open = []; Prefs.shared.d.tellUpdates = false
+            await save(PaneView(pane: .general).frame(width: 580, height: 460).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 460), dir.appendingPathComponent("settings-update-off.png"))
             Prefs.shared.d.tellUpdates = false
             Prefs.shared.d.coverButtons = true
             await save(PaneView(pane: .appearance).frame(width: 580, height: 620).background(Color(nsColor: .windowBackgroundColor)), CGSize(width: 580, height: 620), dir.appendingPathComponent("settings-cover-buttons.png"))

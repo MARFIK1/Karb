@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Localized string lookup. Keys are the English text; translations live in Resources/<lang>.lproj.
-func tr(_ key: String) -> String { NSLocalizedString(key, comment: "") }
-func tr(_ key: String, _ args: CVarArg...) -> String { String(format: NSLocalizedString(key, comment: ""), arguments: args) }
-
-/// Locale that matches the app's chosen language, not necessarily the system one.
-let appLocale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
-
 enum ModuleID: String, Codable, CaseIterable, Identifiable {
     case dashboard, media, bluetooth, calendar, todo, notes, pomodoro, dayProgress, screenTime, health
     case weather, notifications, aiCoding, codeHosting, translation, shelf, system

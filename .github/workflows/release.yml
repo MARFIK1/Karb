@@ -12,7 +12,10 @@ jobs:
       - uses: actions/checkout@v4
       # The runner's default is Xcode 16.4, whose compiler gives up on expressions that newer ones handle.
       - run: sudo xcode-select -s /Applications/Xcode_26.3.app && swift --version
-      - run: scripts/package.sh
+      # Stops when the key is missing or another one: Karb would refuse to install such an update.
+      - run: KARB_SIGNER="$(cat scripts/signer)" scripts/package.sh
+        env:
+          KARB_SIGNING_KEY: ${{ secrets.KARB_SIGNING_KEY }}
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |

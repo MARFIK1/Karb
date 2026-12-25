@@ -9,6 +9,8 @@ struct BTDevice: Identifiable, Equatable {
     var name: String
     var kind: String
     var levels: [(String, Int)]
+    /// Marks the level of the charging case, whose name depends on the language.
+    static let box = "case"
     var connected = true
     /// Something to listen with: headphones, a headset or a speaker.
     var audio = false
@@ -34,7 +36,7 @@ struct BTDevice: Identifiable, Equatable {
     /// Pointing and typing would stop with these, so the notch does not offer to disconnect them.
     var isInput: Bool { ["mouse", "keyboard", "trackpad"].contains { kind.lowercased().contains($0) } }
     /// Of the device itself, or of its weaker side. The case does not play music.
-    var charge: Int? { levels.filter { $0.0 != tr("Case") }.map(\.1).min() }
+    var charge: Int? { levels.filter { $0.0 != BTDevice.box }.map(\.1).min() }
 }
 
 /// What macOS knows about a paired device, also while it is not connected.
@@ -235,7 +237,7 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
             (root[key] as? [[String: Any]] ?? []).compactMap { entry in
                 guard let (name, v) = entry.first, let p = v as? [String: Any] else { return nil }
                 func lvl(_ k: String) -> Int? { (p[k] as? String).flatMap { Int($0.trimmingCharacters(in: CharacterSet(charactersIn: "% "))) } }
-                let levels = !connected ? [] : [("", "device_batteryLevelMain"), ("L", "device_batteryLevelLeft"), ("R", "device_batteryLevelRight"), (tr("Case"), "device_batteryLevelCase")]
+                let levels = !connected ? [] : [("", "device_batteryLevelMain"), ("L", "device_batteryLevelLeft"), ("R", "device_batteryLevelRight"), (BTDevice.box, "device_batteryLevelCase")]
                     .compactMap { l, k in lvl(k).map { (l, $0) } }
                 return BTDevice(id: p["device_address"] as? String ?? name, name: name, kind: p["device_minorType"] as? String ?? "", levels: levels, connected: connected)
             }
@@ -246,7 +248,7 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
 
     func loadDemo() {
         allowed = true
-        devices = [BTDevice(id: "1", name: "AirPods Pro", kind: "Headphones", levels: [("L", 86), ("R", 84), (tr("Case"), 60)], audio: true),
+        devices = [BTDevice(id: "1", name: "AirPods Pro", kind: "Headphones", levels: [("L", 86), ("R", 84), (BTDevice.box, 60)], audio: true),
                    BTDevice(id: "2", name: "Magic Keyboard", kind: "Keyboard", levels: [("", 72)]),
                    BTDevice(id: "3", name: "MX Mouse", kind: "Mouse", levels: [("", 18)]),
                    BTDevice(id: "4", name: "Kitchen Speaker", kind: "Speaker", levels: [], connected: false, audio: true)]

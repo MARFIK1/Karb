@@ -33,7 +33,8 @@ enum Player: String, CaseIterable {
     @Published var favorite = false
     @Published var error: String?
     private var basePosition = 0.0
-    private var baseDate = Date()
+    /// Published, because the words of a song wake up at moments worked out from it.
+    @Published private var baseDate = Date()
     private var artworkFor = ""
     private var covers: [String: NSImage] = [:]
     var onTrackChange: (() -> Void)?
@@ -152,7 +153,13 @@ enum Player: String, CaseIterable {
         return min(max(p, 0), max(track?.duration ?? 0, 0))
     }
 
-    private func setPosition(_ p: Double) { basePosition = p; baseDate = .now }
+    /// Counts the times when the song did not simply go on: another one, or another place in it. The bar slides there,
+    /// and between them it only takes tiny steps, because sliding all the time would keep the screen busy.
+    @Published private(set) var jumps = 0
+    private func setPosition(_ p: Double) {
+        if abs(position() - p) > (playing ? 1.5 : 0.01) { jumps += 1 }
+        basePosition = p; baseDate = .now
+    }
 
     @objc nonisolated private func spotifyChanged(_ n: Notification) {
         let i = n.userInfo ?? [:]
@@ -433,8 +440,22 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
         // The same song is often there under a shorter title or another album.
         let more = await get("search", [("track_name", plainTitle(t.title)), ("artist_name", t.artist)])
         guard more.code == 200 else { return first }
-        let all = more.json as? [[String: Any]] ?? []
-        return best(all, for: t) ?? first ?? plain(all, for: t) ?? Found()
+        var all = more.json as? [[String: Any]] ?? []
+        if let b = best(all, for: t) { return b }
+        // The database hands out twenty entries at most, and for a popular song the right one may not be among them.
+        if !t.album.isEmpty, let more = await get("search", [("track_name", plainTitle(t.title)), ("album_name", t.album)]).json as? [[String: Any]] {
+            all += more.filter { sameArtist($0["artistName"] as? String ?? "", t.artist) }
+        }
+        return best(all, for: t) ?? alike(all, for: t) ?? loose(all, for: t) ?? first ?? plain(all, for: t) ?? Found()
+    }
+
+    /// Whole words count, because short names like "T.I." are part of many others.
+    static func sameArtist(_ a: String, _ b: String) -> Bool {
+        func words(_ s: String) -> [String] {
+            s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).split(separator: " ").map { $0.filter { $0.isLetter || $0.isNumber } }.filter { !$0.isEmpty }
+        }
+        let a = words(a), b = words(b), short = a.count < b.count ? a : b, long = a.count < b.count ? b : a
+        return !short.isEmpty && (0...(long.count - short.count)).contains { Array(long[$0..<$0 + short.count]) == short }
     }
 
     private static func found(_ j: [String: Any]) -> Found? {
@@ -446,6 +467,39 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
     /// Only a recording of the same length: in another version the lines would come at the wrong time.
     static func best(_ all: [[String: Any]], for t: Track) -> Found? {
         near(all, t).filter { t.duration > 0 && $0.off <= 2.5 }.lazy.compactMap { found($0.entry) }.first(where: \.synced)
+    }
+    /// Versions of a song often differ only in how long they fade out. When two of clearly different lengths have their lines at the
+    /// same times, the rest of the song is the same, so the times fit a version of about that length too.
+    static func alike(_ all: [[String: Any]], for t: Track) -> Found? {
+        let l = timed(all, t)
+        guard let own = l.first, abs(own.length - t.duration) <= 10, l.contains(where: { abs($0.length - own.length) >= 10 && sameTimes($0.lines, own.lines) }) else { return nil }
+        return Found(lines: own.lines, synced: true)
+    }
+    /// Mostly only the ending differs, so the times of another version fit when all of its lines are sung before this one is over: in 13 of 17
+    /// well-known songs they were right to the line. Otherwise something is cut out of the song, and they only tell about where it is.
+    static func loose(_ all: [[String: Any]], for t: Track) -> Found? {
+        let near = timed(all, t).filter { abs($0.length - t.duration) <= 45 }
+        // An empty line at the end only marks where the music stops.
+        if let l = near.first(where: { $0.lines.last { !$0.text.isEmpty }.map { $0.time < t.duration } ?? false }) { return Found(lines: l.lines, synced: true) }
+        return near.first.map { Found(lines: $0.lines) }
+    }
+    /// Words with times, the most similar length first. Entries whose words go on after the end of the song were copied from another version.
+    private static func timed(_ all: [[String: Any]], _ t: Track) -> [(lines: [LyricLine], length: Double)] {
+        guard t.duration > 0 else { return [] }
+        return near(all, t).compactMap { j in
+            guard let f = found(j.entry), f.synced, let d = (j.entry["duration"] as? NSNumber)?.doubleValue, let last = f.lines.last?.time, last <= d else { return nil }
+            return (f.lines, d)
+        }
+    }
+    static func sameTimes(_ a: [LyricLine], _ b: [LyricLine]) -> Bool {
+        func words(_ l: [LyricLine]) -> [(time: Double, text: String)] { l.map { ($0.time, $0.text.lowercased().filter { $0.isLetter || $0.isNumber }) }.filter { !$0.1.isEmpty } }
+        let a = words(a), b = words(b)
+        var from = 0, off: [Double] = []
+        for l in a {
+            guard let i = b[from...].prefix(12).firstIndex(where: { $0.text == l.text }) else { continue }
+            off.append(abs(b[i].time - l.time)); from = i + 1
+        }
+        return off.count >= 8 && off.count * 2 >= min(a.count, b.count) && off.filter { $0 <= 1 }.count * 10 >= off.count * 9
     }
     /// Words without times are the same in every version of a song.
     static func plain(_ all: [[String: Any]], for t: Track) -> Found? {
@@ -478,11 +532,18 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
     }
 
     func index(at time: Double) -> Int? { synced ? Self.index(lines, time) : nil }
-    /// About which line it is when nobody wrote down the times. Songs mostly start and end without words.
+    /// About which line it is: by the times of another version, or evenly when nobody wrote down any.
+    static func about(_ l: [LyricLine], _ time: Double, _ duration: Double) -> Int? { (l.last?.time ?? 0) > 0 ? index(l, time) : guess(l.count, time, duration) }
+    /// Songs mostly start and end without words.
     static func guess(_ lines: Int, _ time: Double, _ duration: Double) -> Int? {
         lines > 0 && duration > 0 ? min(max(Int((time / duration - 0.05) / 0.9 * Double(lines)), 0), lines - 1) : nil
     }
     static func index(_ l: [LyricLine], _ time: Double) -> Int? { l.lastIndex { $0.time <= time + 0.2 } }
+    /// The places in the song at which `index` or `about` goes on to each line.
+    static func begins(_ l: [LyricLine], timed: Bool, _ duration: Double) -> [Double] {
+        if timed || (l.last?.time ?? 0) > 0 { return l.map { $0.time - 0.2 } }
+        return l.indices.map { (Double($0) / Double(l.count) * 0.9 + 0.05) * duration }
+    }
 }
 
 /// Finds covers without any permission. Each request goes only to the company whose player is in use:
