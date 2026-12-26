@@ -21,7 +21,7 @@ import SwiftUI
         case .general: [item(\.tellUpdates), item(\.hideOverVideo), item(\.showInFullscreen), item(\.screenMode), item(\.hideFromCapture), item(\.virtualNotchWidth), item(\.snoozeMinutes)]
         case .appearance: [item(\.accentHex), item(\.frameMode), item(\.coverButtons), item(\.ambientLight), item(\.liveKeep), item(\.textSize), near(\.widthScale), item(\.verticalNudge)]
         case .music: [item(\.youtubeMusic), item(\.liveMedia), item(\.lockMusic), item(\.lockLyrics), item(\.hudTrackChange), item(\.onlineCovers)]
-        case .closed: [item(\.musicIsland), item(\.idleIsland), item(\.makeRoom), item(\.hudVolume), item(\.hudBrightness), item(\.hudPower), item(\.liveBluetooth), item(\.liveNotifications), item(\.liveCalendar), item(\.livePomodoro),
+        case .closed: [item(\.musicIsland), item(\.idleIsland), item(\.makeRoom), item(\.hudVolume), item(\.hudBrightness), item(\.hudPower), item(\.hudLow), item(\.liveBluetooth), item(\.liveDownloads), item(\.liveNotifications), item(\.liveCalendar), item(\.liveCalls), item(\.livePomodoro),
                        item(\.notificationGlance), item(\.liveCalendarMinutes), item(\.hudMic), item(\.hudLock)]
         case .open: [item(\.defaultModule), item(\.rememberLastModule), item(\.openOnHover), near(\.hoverDelay), near(\.closeDelay), item(\.haptics), item(\.hideWidgetHeaders)]
         case .files: [item(\.snapOn), item(\.snapLayouts) { Set($0) == Set($1) }, item(\.dropActions), item(\.convertFormat)]

@@ -7,7 +7,13 @@ struct PermissionCard: View {
     let waiting: Int
     @ObservedObject private var prefs = Prefs.shared
     @State private var ready = Demo.active
-    @State private var reason = ""
+    @Kept private var reason: String
+
+    init(ask: PermissionAsk, waiting: Int) {
+        self.ask = ask
+        self.waiting = waiting
+        _reason = Kept(wrappedValue: "", "reason \(ask.id)", .text)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {

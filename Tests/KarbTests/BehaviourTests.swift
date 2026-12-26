@@ -11,6 +11,8 @@ import Testing
 }
 
 @MainActor @Suite(.serialized) struct NotchBehaviour {
+    init() { NotchController.pressed = { false } }
+
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func hoverOpensClicksSwitchAndLeavingCloses() async throws {
         _ = NSApplication.shared
         let n = NotchController(screen: NSScreen.screens[0])

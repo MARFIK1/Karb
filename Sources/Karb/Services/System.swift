@@ -42,14 +42,13 @@ enum AudioDevices {
     static var volume: Float { readProp(defaultDevice(input: false), virtualVolume, kAudioDevicePropertyScopeOutput, Float32(0)) ?? 0 }
 }
 
-/// Watches volume, brightness, power, microphone and lock state, and posts short notices to the notch.
+/// Watches volume, brightness, microphone and lock state, and posts short notices to the notch.
 @MainActor final class HUDService {
     static let shared = HUDService()
     private var watched: AudioDeviceID = 0
     private var watchedMic: AudioDeviceID = 0
     private var lastVolume: Float = -1, lastMuted = false
     private var lastBrightness: Float = -1
-    private var lastCharging: Bool?
     private var lastMic: Bool?
     private var timer: Timer?
     private typealias GetBrightness = @convention(c) (UInt32, UnsafeMutablePointer<Float>) -> Int32
@@ -84,8 +83,8 @@ enum AudioDevices {
             NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.findScreen() } }
         }
 
-        lastCharging = Battery.read()?.onAC
-        let src = IOPSNotificationCreateRunLoopSource({ _ in Task { @MainActor in HUDService.shared.powerChanged() } }, nil).takeRetainedValue()
+        Power.shared.start()
+        let src = IOPSNotificationCreateRunLoopSource({ _ in Task { @MainActor in Power.shared.changed() } }, nil).takeRetainedValue()
         CFRunLoopAddSource(CFRunLoopGetMain(), src, .commonModes)
 
         DistributedNotificationCenter.default().addObserver(forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main) { _ in
@@ -163,13 +162,6 @@ enum AudioDevices {
         if !ColorScan.shared.active, lastBrightness >= 0, abs(b - lastBrightness) > 0.03 { LiveCenter.shared.postLevel(icon: "sun.max.fill", value: Double(b)) }
     }
 
-    private func powerChanged() {
-        guard let b = Battery.read() else { return }
-        defer { lastCharging = b.onAC }
-        guard Prefs.shared.d.hudPower, let l = lastCharging, l != b.onAC else { return }
-        LiveCenter.shared.post(icon: b.onAC ? "bolt.fill" : "battery.50percent", text: "\(b.percent)%", seconds: 3)
-    }
-
     private func micChanged() {
         let on = AudioDevices.micInUse
         guard on != lastMic else { return }
@@ -178,10 +170,16 @@ enum AudioDevices {
     }
 }
 
-struct Battery {
+struct Battery: Equatable {
     var percent: Int
     var onAC: Bool
     var charging: Bool
+    /// Minutes, while macOS knows them.
+    var toFull: Int?
+    var toEmpty: Int?
+    var full = false
+    /// Plugged in and still not filling. macOS stops by itself too, but at 80% or a little above, to make the battery last for more years.
+    var starved: Bool { onAC && !charging && !full && percent < 79 }
 
     static func read() -> Battery? {
         let blob = IOPSCopyPowerSourcesInfo().takeRetainedValue()
@@ -190,7 +188,9 @@ struct Battery {
             guard let d = IOPSGetPowerSourceDescription(blob, ps)?.takeUnretainedValue() as? [String: Any],
                   d[kIOPSTypeKey] as? String == kIOPSInternalBatteryType,
                   let cur = d[kIOPSCurrentCapacityKey] as? Int, let mx = d[kIOPSMaxCapacityKey] as? Int, mx > 0 else { continue }
-            return Battery(percent: cur * 100 / mx, onAC: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue, charging: d[kIOPSIsChargingKey] as? Bool ?? false)
+            return Battery(percent: cur * 100 / mx, onAC: d[kIOPSPowerSourceStateKey] as? String == kIOPSACPowerValue, charging: d[kIOPSIsChargingKey] as? Bool ?? false,
+                           toFull: (d[kIOPSTimeToFullChargeKey] as? Int).flatMap { $0 > 0 ? $0 : nil }, toEmpty: (d[kIOPSTimeToEmptyKey] as? Int).flatMap { $0 > 0 ? $0 : nil },
+                           full: d[kIOPSIsChargedKey] as? Bool == true || cur >= mx)
         }
         return nil
     }
@@ -289,11 +289,8 @@ struct Battery {
     @Published private(set) var awakeUntil: Date?
     @Published var muted = AudioDevices.isMuted(input: false)
     @Published var dark = false
-    @Published private(set) var sleepAt: Date?
     private var assertion: IOPMAssertionID = 0
-    private var awakeTimer: Timer?, sleepTimer: Timer?
-    /// Replaced in tests.
-    var sleepNow: () -> Void = { Task { await Shell.run("/usr/bin/pmset", ["sleepnow"]) } }
+    private var awakeTimer: Timer?
 
     init() {
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in Task { @MainActor in self?.woke() } }
@@ -305,22 +302,21 @@ struct Battery {
         guard awake else { return }
         awakeTimer?.invalidate()
         awakeUntil = seconds.map { .now.addingTimeInterval($0) }
-        if let u = awakeUntil { awakeTimer = timer(u) { $0.stopAwake() } }
+        if let u = awakeUntil { arm(u) }
     }
     func stopAwake() {
         awakeTimer?.invalidate(); awakeUntil = nil
         if awake { IOPMAssertionRelease(assertion); awake = false }
     }
 
-    private func timer(_ at: Date, _ run: @escaping @MainActor (QuickToggles) -> Void) -> Timer {
-        Timer.scheduledTimer(withTimeInterval: max(at.timeIntervalSinceNow, 0), repeats: false) { [weak self] _ in Task { @MainActor in if let self { run(self) } } }
+    private func arm(_ at: Date) {
+        awakeTimer?.invalidate()
+        awakeTimer = Timer.scheduledTimer(withTimeInterval: max(at.timeIntervalSinceNow, 0), repeats: false) { [weak self] _ in Task { @MainActor in self?.stopAwake() } }
     }
 
-    /// Timers stand still while the Mac sleeps. Without this, a sleep timer from the evening would put the Mac to sleep
-    /// again in the middle of the next morning.
+    /// Timers stand still while the Mac sleeps.
     func woke(_ now: Date = .now) {
-        if let u = awakeUntil { if u <= now { stopAwake() } else { awakeTimer?.invalidate(); awakeTimer = timer(u) { $0.stopAwake() } } }
-        if let s = sleepAt { if s <= now { sleep(nil) } else { sleep(s.timeIntervalSince(now)) } }
+        if let u = awakeUntil { if u <= now { stopAwake() } else { arm(u) } }
     }
 
     /// What is left, short enough for a small button: "54 min", "2 h" or "1:54 h".
@@ -330,12 +326,6 @@ struct Battery {
     }
     func toggleMute() { AudioDevices.setMuted(!AudioDevices.isMuted(input: false), input: false); muted = AudioDevices.isMuted(input: false) }
     func toggleDark() { Task { await Shell.appleScript("tell application \"System Events\" to tell appearance preferences to set dark mode to not dark mode") } }
-    /// Puts the Mac to sleep after this time; nil takes it back.
-    func sleep(_ seconds: Double?) {
-        sleepTimer?.invalidate()
-        sleepAt = seconds.map { .now.addingTimeInterval($0) }
-        if let s = sleepAt { sleepTimer = timer(s) { $0.sleepAt = nil; $0.sleepNow() } }
-    }
     func refresh() { muted = AudioDevices.isMuted(input: false); dark = !Demo.active && UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark" }
 }
 

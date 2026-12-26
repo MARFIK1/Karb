@@ -45,30 +45,20 @@ extension NotchBehaviour {
         }
     }
 
-    @Test func stayingAwakeAndTheSleepTimerEndInTime() async {
+    @Test func stayingAwakeEndsInTime() async {
         let q = QuickToggles()
-        var slept = 0
-        q.sleepNow = { slept += 1 }
-        defer { q.stopAwake(); q.sleep(nil) }
+        defer { q.stopAwake() }
         q.stayAwake(); #expect(q.awake && q.awakeUntil == nil)
         q.stayAwake(0.2); #expect(q.awake && q.awakeUntil != nil)
         #expect(await soon { !q.awake && q.awakeUntil == nil })
         q.stayAwake(0.2); q.stayAwake() // without a limit after all
         try? await Task.sleep(for: .milliseconds(400))
-        #expect(q.awake && slept == 0)
+        #expect(q.awake)
         q.stopAwake(); #expect(!q.awake)
 
-        q.sleep(0.2); #expect(q.sleepAt != nil)
-        #expect(await soon { slept == 1 && q.sleepAt == nil })
-        q.sleep(0.2); q.sleep(nil)
-        try? await Task.sleep(for: .milliseconds(400))
-        #expect(slept == 1)
-
-        // The Mac slept past both times: neither may surprise the user after it wakes.
-        q.stayAwake(3600); q.sleep(1800); q.woke(.now.addingTimeInterval(7200))
-        #expect(!q.awake && q.sleepAt == nil && slept == 1)
-        q.stayAwake(3600); q.sleep(1800); q.woke()
-        #expect(q.awake && q.sleepAt != nil)
+        // The Mac slept past the end.
+        q.stayAwake(3600); q.woke(.now.addingTimeInterval(7200)); #expect(!q.awake)
+        q.stayAwake(3600); q.woke(); #expect(q.awake)
     }
 
     @Test func timeLeftIsShort() {
@@ -114,8 +104,8 @@ extension NotchBehaviour {
         QuickToggles.shared.stayAwake(); vm.ask(.awake)
         #expect(vm.size.height == plain + NotchVM.noticeBar)
         n.escape(); #expect(vm.asking == nil && vm.mode == .open && QuickToggles.shared.awake)
-        vm.ask(.sleep, seconds: 0.2)
-        #expect(await soon { vm.asking == nil } && QuickToggles.shared.sleepAt == nil)
-        vm.ask(.sleep); vm.close(); #expect(vm.asking == nil)
+        vm.ask(.timer, seconds: 0.2)
+        #expect(await soon { vm.asking == nil } && Countdown.shared.stage == .off)
+        vm.ask(.timer); vm.close(); #expect(vm.asking == nil)
     }
 }

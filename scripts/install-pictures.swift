@@ -1,4 +1,4 @@
-// Draws the pictures for docs/install.md. Run it from the repository after scripts/build.sh, with a folder of Karb's own sample pictures:
+// Draws the pictures for docs/install.md, and those of the README that show the dashboard and what the island says by itself. Run it from the repository after scripts/build.sh, with a folder of Karb's own sample pictures:
 //   build/Karb.app/Contents/MacOS/Karb --snapshot shots -AppleLanguages "(en)"
 //   swift scripts/install-pictures.swift docs shots
 //   build/Karb.app/Contents/MacOS/Karb --snapshot shots-pl -AppleLanguages "(pl)"
@@ -150,7 +150,7 @@ let opening = HStack(spacing: 12) {
         Image(systemName: "arrow.up").font(.system(size: 34, weight: .bold)).foregroundStyle(accent).padding(.top, 62)
     }.frame(width: 180)
     Image(systemName: "arrow.right").font(.system(size: 28, weight: .bold)).foregroundStyle(accent)
-    Screen { Image(nsImage: NSImage(contentsOfFile: polish ? "docs/pl/dashboard.png" : "docs/dashboard.png")!).resizable().interpolation(.high).frame(width: 510, height: 150) }.frame(width: 524)
+    Screen { Image(nsImage: shot("everyday")).resizable().interpolation(.high).frame(width: 510, height: 150) }.frame(width: 524)
 }
 
 /// A picture of Karb itself, half as large as its dots.
@@ -203,6 +203,16 @@ let update = VStack(spacing: 0) {
 }
 .frame(width: 796).background(dark).window()
 
+/// What the island says by itself, for the README.
+struct Says: View {
+    let name: String
+    var body: some View { Shot(name: name).frame(width: 374, height: 112, alignment: .top).clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous)) }
+}
+let live = VStack(spacing: 10) {
+    HStack(spacing: 10) { Says(name: "download-began"); Says(name: "timer-over") }
+    HStack(spacing: 10) { Says(name: "power-charging"); Says(name: "call-soon") }
+}
+
 @MainActor func save(_ name: String, _ height: CGFloat, _ v: some View) {
     let r = ImageRenderer(content: v.frame(width: 780, height: height).background(LinearGradient(colors: [Color(red: 0.23, green: 0.29, blue: 0.48), Color(red: 0.79, green: 0.55, blue: 0.42)], startPoint: .top, endPoint: .bottom)).environment(\.colorScheme, .light))
     r.scale = 2
@@ -214,4 +224,9 @@ MainActor.assumeIsolated {
     NSApp.appearance = NSAppearance(named: .aqua)
     save("install-1-drag", 440, drag); save("install-2-blocked", 380, blocked); save("install-3-settings", 360, settings); save("install-4-confirm", polish ? 520 : 490, confirm)
     save("install-5-hello", 480, hello.scaleEffect(0.82)); save("install-6-open", 220, opening); save("update", 380, update.scaleEffect(0.87))
+    save("live", 256, live)
+    for (from, to) in [("everyday", "dashboard"), ("everyday-arranging", "customize")] {
+        let shot = URL(fileURLWithPath: CommandLine.arguments[2]).appendingPathComponent(from + ".png"), place = URL(fileURLWithPath: CommandLine.arguments[1]).appendingPathComponent(to + ".png")
+        try! Data(contentsOf: shot).write(to: place)
+    }
 }

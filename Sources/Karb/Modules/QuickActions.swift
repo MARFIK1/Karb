@@ -2,11 +2,14 @@ import SwiftUI
 
 /// The buttons in the dashboard's Quick actions widget.
 enum QuickAction: String, Codable, CaseIterable, Identifiable {
-    case headphones, airdrop, screenshot, downloads, darkMode, stayAwake, mute, sleepTimer, bluetooth
+    case headphones, airdrop, screenshot, downloads, darkMode, stayAwake, mute
+    /// Until 0.5 this place could only put the Mac to sleep. The old name keeps it where people have put it.
+    case timer = "sleepTimer"
+    case bluetooth
 
     static let most = 8
     /// Everything but the Bluetooth switch: turning Bluetooth off by accident would also cut off a mouse.
-    static let usual: [QuickAction] = [.headphones, .airdrop, .screenshot, .downloads, .darkMode, .stayAwake, .mute, .sleepTimer]
+    static let usual: [QuickAction] = [.headphones, .airdrop, .screenshot, .downloads, .darkMode, .stayAwake, .mute, .timer]
     var id: String { rawValue }
 
     var title: String {
@@ -18,7 +21,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable {
         case .darkMode: tr("Dark mode")
         case .stayAwake: tr("Stay awake")
         case .mute: tr("Mute")
-        case .sleepTimer: tr("Sleep timer")
+        case .timer: tr("Timer")
         case .bluetooth: tr("Bluetooth")
         }
     }
@@ -31,7 +34,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable {
         case .darkMode: tr("Dark or light mode")
         case .stayAwake: tr("Keep awake")
         case .mute: tr("Mute sound")
-        case .sleepTimer: tr("Sleep timer")
+        case .timer: tr("Set a timer")
         case .bluetooth: tr("Turn Bluetooth on or off")
         }
     }
@@ -44,7 +47,7 @@ enum QuickAction: String, Codable, CaseIterable, Identifiable {
         case .darkMode: "circle.lefthalf.filled"
         case .stayAwake: "cup.and.saucer.fill"
         case .mute: "speaker.wave.2.fill"
-        case .sleepTimer: "moon.zzz.fill"
+        case .timer: "stopwatch.fill"
         case .bluetooth: Glyph.bluetooth
         }
     }
@@ -83,6 +86,7 @@ struct TogglesWidget: View {
     @ObservedObject private var q = QuickToggles.shared
     @ObservedObject private var bt = BluetoothService.shared
     @ObservedObject private var prefs = Prefs.shared
+    @ObservedObject private var time = Countdown.shared
     @EnvironmentObject private var vm: NotchVM
 
     var body: some View {
@@ -108,9 +112,11 @@ struct TogglesWidget: View {
             }
         case .mute: button(a, icon: q.muted ? "speaker.slash.fill" : nil, q.muted, named) { q.toggleMute() }
         case .bluetooth: button(a, bt.allowed && bt.on, named) { Task { await bt.setPower(!(bt.allowed && bt.on)) } }
-        case .sleepTimer:
-            timed(a, q.sleepAt != nil, q.sleepAt, named, q.sleepAt.map { tr("Sleeps at %@", $0.clock) }) {
-                if q.sleepAt != nil { q.sleep(nil); vm.ask(nil) } else { vm.ask(vm.asking == .sleep ? nil : .sleep) }
+        case .timer:
+            TimelineView(Seconds(ends: time.ends, on: named)) { t in
+                let left = mmss(time.left(at: max(t.date, .now))), on = time.stage != .off, asks = vm.asking == .timer || vm.asking == .minutes
+                Button { vm.ask(asks ? nil : .timer, seconds: TimerChoice.patience) } label: { ToggleFace(icon: a.icon, title: named ? (time.counting ? left : a.title) : nil, on: on || asks) }
+                    .buttonStyle(.notch).help(a.help).accessibilityLabel(a.help).accessibilityValue(time.counting ? left : "").accessibilityAddTraits(on ? .isSelected : [])
             }
         }
     }
@@ -139,26 +145,23 @@ struct TogglesWidget: View {
 
 /// Asks for how long, at the bottom of the notch.
 enum TimeQuestion {
-    case awake, sleep
-    static let minutes = [15, 30, 60, 120]
+    case awake, timer
+    /// Any number of minutes for the timer, on a ruler.
+    case minutes
 }
 
-struct TimeChoice: View {
-    let what: TimeQuestion
+struct AwakeChoice: View {
+    static let minutes = [15, 30, 60, 120]
     @ObservedObject var vm: NotchVM
     var body: some View {
         HStack(spacing: 6) {
-            Text(what == .awake ? tr("Stay awake for") : tr("Sleep in")).dim(11)
-            ForEach(TimeQuestion.minutes, id: \.self) { m in
-                PillButton(title: m < 60 ? "\(m) min" : "\(m / 60) h") { choose(Double(m) * 60) }
+            Text(tr("Stay awake for")).dim(11)
+            ForEach(Self.minutes, id: \.self) { m in
+                PillButton(title: m < 60 ? "\(m) min" : "\(m / 60) h") { QuickToggles.shared.stayAwake(Double(m) * 60); vm.ask(nil) }
             }
             // It is on already, so this only closes the question.
-            if what == .awake { PillButton(title: tr("No limit"), prominent: true) { vm.ask(nil) } }
+            PillButton(title: tr("No limit"), prominent: true) { vm.ask(nil) }
         }.fixedSize()
-    }
-    private func choose(_ s: Double) {
-        if what == .awake { QuickToggles.shared.stayAwake(s) } else { QuickToggles.shared.sleep(s) }
-        vm.ask(nil)
     }
 }
 

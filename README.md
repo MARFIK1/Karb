@@ -48,7 +48,21 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 - **Only music:** Karb shows Spotify, Apple Music and YouTube Music, and nothing else that plays. YouTube Music is off until
   you turn it on in Settings → Music, because macOS asks for permission. It works in Safari, Chrome, Brave, Edge and
   other browsers based on Chromium, not in Firefox.
+
+The island also says by itself what is going on:
+
+<img src="docs/live.png" width="780" alt="Four notices on the island: a file is downloading, the time is up, the battery is charging, and a video call begins soon">
+
+- **Downloads:** while a browser downloads a file, a ring on the island closes, and a check mark says that it is there. The open notch then
+  has **Open** and **Show in Finder**, and **Cancel** while it lasts. Tried with Brave. Turn it off in Settings → Closed island.
+- **Timer:** click **Timer** on the dashboard and choose how long. The island counts down, and when the time is up a bell rings for half a minute at most,
+  or until you move the pointer to the island. With **Then sleep** the Mac goes to sleep instead, which is handy for music in the evening.
+- **Battery:** plug in the charger and the island says when the Mac will be full. It warns at 20% and 10%, and then a small red sign stays until the charger is back.
+  Headphones show how much they have left when they connect, if they tell your Mac. Settings → Closed island turns each of these off.
+- **Video calls:** two minutes before a call from your calendar the island shows its name and a **Join** button, which stays until five minutes after the start.
+  It finds links to Zoom, Google Meet, Microsoft Teams, Webex, Whereby and FaceTime. Karb sees what the Calendar app on your Mac shows and needs access to it.
 - **Out of the way:** ⌃⌥H hides the island and brings it back. It also hides by itself while a video plays full screen, and shrinks into the menu bar while a window, such as a browser with its tabs, is under it.
+- **Slipped off:** when the pointer leaves the open notch by accident, come back within half a minute and everything is as you left it. Text you typed waits for 10 minutes.
 - **Language:** Karb starts in the language of your Mac, English or Polish. Settings → General → Language changes it at once, and only in Karb.
 - **Text size:** Settings → Appearance makes everything on the island larger, with lighter greys.
 - **Keyboard:** set a shortcut for opening the notch in Settings → Keyboard shortcuts. In the open notch, arrows move an outline, Return runs what it is on and Esc closes.
@@ -62,13 +76,13 @@ To keep it, copy `build/Karb.app` to Applications. `scripts/package.sh` makes `b
 
 | Area | Features |
 | --- | --- |
-| Dashboard | One to five widgets per profile, profiles that switch by time of day, the apps from your Dock that you use most (or your own choice), quick actions you choose (headphones, AirDrop, screenshot, Downloads, dark mode, stay awake, mute, sleep timer, Bluetooth), Shortcuts, mirror |
+| Dashboard | One to five widgets per profile, profiles that switch by time of day, the apps from your Dock that you use most (or your own choice), quick actions you choose (headphones, AirDrop, screenshot, Downloads, dark mode, stay awake, mute, timer, Bluetooth), Shortcuts, mirror |
 | Media | Spotify, Apple Music and YouTube Music: title, seeking, transport, covers, synced lyrics from LRCLIB; a music card on the lock screen, with the words of the song when turned on |
-| Planning | Calendar with search and call links, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
+| Planning | Calendar with search, a Join button before video calls, tasks with trash and Reminders sync, notes, Pomodoro, day timeline |
 | Wellbeing | Screen time by app and category, breaks, water, breathing, stretching, 20-20-20 eye breaks |
 | Translation | With Apple, Ollama or OpenAI |
 | Programming tools (off at first) | Claude Code sessions with allow and deny buttons, GitHub and GitLab reviews |
-| Files | Shelf, and drop actions: AirDrop, zip, unzip, convert, copy, move, iCloud Drive, open, trash |
+| Files | Downloads on the island, shelf, and drop actions: AirDrop, zip, unzip, convert, copy, move, iCloud Drive, open, trash |
 | Windows | Drag a window to the top and drop it on one of 15 layouts |
 | System | CPU, memory, storage, network, battery, Bluetooth devices with their battery levels, volume and brightness notices |
 
@@ -96,7 +110,8 @@ Everything is optional and asked for only when you turn a feature on.
 | Camera, Location | Mirror, local weather |
 
 Data lives in `~/Library/Application Support/Karb`; tokens live in the Keychain. To choose the first apps for the dashboard, Karb looks at your Dock and
-on how many days macOS says you used them; this stays on your Mac. Karb contacts the network only for
+on how many days macOS says you used them; this stays on your Mac. Browsers tell macOS how far a download is,
+and Karb gets it from there. It does not look into the Downloads folder and keeps no list. Karb contacts the network only for
 the weather (Open-Meteo), lyrics when turned on (LRCLIB gets the title, artist, album and length of the song), covers (Spotify gets the track id, Apple the title and artist, each only for its own player), YouTube Music when turned on (YouTube gets the id of the song, for its title and cover), code reviews,
 the translation server you choose, and GitHub when you click **Check now**, or once a day when **Tell me about new versions** is on (off by default). Karb only asks what the newest version is, and
 downloads it only after you click **Update**.

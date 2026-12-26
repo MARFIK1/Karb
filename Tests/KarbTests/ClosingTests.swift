@@ -42,7 +42,65 @@ private func rounded(_ i: CGImage) -> Bool {
     return right > left && !solid(left + 3, bottom - 3) && !solid(right - 3, bottom - 3)
 }
 
+/// The right edge of the island and how far the numbers beside the camera are from it, in dots. Nil while nothing bright is there.
+private func numbers(_ i: CGImage, _ k: CGFloat, from half: CGFloat) -> (edge: Int, gap: Int)? {
+    let w = i.width, h = Int(32 * k)
+    guard let part = i.cropping(to: CGRect(x: 0, y: 0, width: w, height: h)),
+          let c = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+    c.draw(part, in: CGRect(x: 0, y: 0, width: w, height: h))
+    let p = c.data!.bindMemory(to: UInt8.self, capacity: w * h * 4), row = Int(15 * k), first = w / 2 + Int(half * k)
+    guard let edge = (first..<w).last(where: { p[(row * w + $0) * 4 + 3] > 200 }) else { return nil }
+    for x in stride(from: edge, to: first, by: -1) {
+        for y in Int(4 * k)..<Int(30 * k) where p[(y * w + x) * 4] > 120 { return (edge, edge - x) }
+    }
+    return nil
+}
+
 extension NotchBehaviour {
+    /// The numbers used to wait where they are in the end while the island was still on its way there.
+    @MainActor @Test(.enabled(if: Filming.works)) func whatIsBesideTheCameraMovesWithTheIsland() async throws {
+        let grab = unsafeBitCast(try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")), to: Grab.self)
+        let p = Prefs.shared, prefs = p.d, t = Countdown.shared, m = MediaService.shared, old = (m.track, m.playing)
+        p.d = PrefsData(); p.d.frameMode = .off
+        let n = NotchController(screen: NSScreen.screens[0]), k = n.panel.backingScaleFactor
+        n.pointer = { NSPoint(x: 0, y: 0) }
+        // It stands still, because every digit has another width and the next second would look like a jump.
+        t.start(900); t.pause()
+        defer { n.destroy(); t.off(); p.d = prefs; (m.track, m.playing) = old }
+        func film(_ change: @MainActor () -> Void) async throws -> [(edge: Int, gap: Int)] {
+            try await Task.sleep(for: .milliseconds(700))
+            var shots: [CGImage] = []
+            change()
+            let c = ContinuousClock.now
+            while c.duration(to: .now) < .milliseconds(700) {
+                if let i = grab(.null, 8, UInt32(n.panel.windowNumber), 1)?.takeRetainedValue() { shots.append(i) }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            return shots.compactMap { numbers($0, k, from: n.vm.notch.width / 2 + 2) }
+        }
+        let near = Int(2 * k)
+        for song in [false, true] {
+            if song { m.track = Track(title: "Song", artist: "Band", album: "", duration: 200, id: "x"); m.playing = true }
+            var moving: [(edge: Int, gap: Int)] = [], end = (edge: 0, gap: 0)
+            // A busy computer catches only a few frames of one closing.
+            for _ in 0..<8 where moving.count <= 3 {
+                // Without the pin it closes by itself, because the pointer is elsewhere.
+                n.vm.open(.dashboard); n.vm.pinned = true
+                let closing = try await film { n.vm.pinned = false; n.vm.close() }
+                end = try #require(closing.last)
+                // The icons of the open notch are gone before the island is this small.
+                moving += closing.filter { $0.edge > end.edge + 6 && $0.edge < end.edge + Int(70 * k) }
+            }
+            #expect(moving.count > 3 && moving.allSatisfy { abs($0.gap - end.gap) <= near }, "closing \(moving), in the end \(end)")
+            let hovered = try await film { Karb.withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { n.vm.hovering = true } }
+            #expect((hovered.last?.edge ?? 0) > end.edge + 6 && hovered.allSatisfy { abs($0.gap - end.gap) <= near }, "under the pointer \(hovered)")
+            n.vm.hovering = false
+        }
+        // With less room the numbers move a little closer to the edge, and do not jump there.
+        let less = try await film { Karb.withAnimation(.spring(response: 0.34, dampingFraction: 0.86)) { n.vm.crowded = true } }
+        #expect(less.count > 5 && zip(less, less.dropFirst()).allSatisfy { $1.gap <= $0.gap + 2 && $1.gap >= $0.gap - Int(5 * k) }, "less room \(less)")
+    }
+
     /// Icons used to show below the island while it closed. With KARB_FRAMES=<folder> every frame is saved for looking at.
     @MainActor @Test(.enabled(if: Filming.works)) func nothingShowsOutsideWhileOpeningAndClosing() async throws {
         let grab = unsafeBitCast(try #require(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage")), to: Grab.self)

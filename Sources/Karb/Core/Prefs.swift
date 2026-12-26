@@ -76,13 +76,17 @@ struct PrefsData: Codable {
     var livePomodoro = true
     var liveCalendar = true
     var liveCalendarMinutes = 30
+    /// Join shows on the island when a video call from the calendar is about to begin.
+    var liveCalls = true
     var liveBluetooth = true
     /// Address of the headphones or speaker used last. macOS does not say what kind of device a disconnected one is.
     var lastAudioDevice = ""
     var liveNotifications = true
+    var liveDownloads = true
     var hudVolume = true
     var hudBrightness = true
     var hudPower = true
+    var hudLow = true
     var hudMic = false
     var hudLock = true
     var hudTrackChange = true
@@ -96,6 +100,8 @@ struct PrefsData: Codable {
     var activeProfile: UUID?
     var launcherItems: [String] = []
     var quickActions = QuickAction.usual
+    /// Minutes chosen last with the ruler of the timer.
+    var timerMinutes = 8
     var shortcutItems: [String] = []
     var hideWidgetHeaders = false
 

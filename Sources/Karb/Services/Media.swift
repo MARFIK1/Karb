@@ -44,7 +44,17 @@ enum Player: String, CaseIterable {
     func turn() { way = pressed.map { Date.now.timeIntervalSince($0.at) < 3 ? $0.way : 1 } ?? 1 }
     private var webToggle: AnyCancellable?
     var askBrowser: (NowPlayingReport, _ trusted: Bool) async -> YouTubeMusic.Answer = { r, trusted in await AfterAsking.run { await YouTubeMusic.check(r, trusted: trusted) } }
+    /// The ways to the players, replaced in tests.
+    var script: (String) async -> Shell.Result = { await Shell.appleScript($0) }
+    var runs: (Player) -> Bool = { $0.isRunning }
+    var picture: (URL) async -> NSImage? = { u in (try? await URLSession.shared.data(from: u)).flatMap { NSImage(data: $0.0) } }
+    /// Counts questions and what players say by themselves. An answer is worth nothing when something newer is known already.
+    private var count = 0, newest = 0
+    private func news() { count += 1; newest = count }
     private var latest: NowPlayingReport?
+    /// What macOS named while the player had told something else.
+    private var doubted = ""
+    var patience = 1.0
     /// What the browser said about the title that plays there now.
     private var judged: (id: String, ok: Bool, video: String?)?
     var loadCover: (String) async -> NSImage? = YouTubeMusic.cover
@@ -79,6 +89,7 @@ enum Player: String, CaseIterable {
         latest = r
         let web = r.map { known == nil && !$0.title.isEmpty && Prefs.shared.d.youtubeMusic && YouTubeMusic.canAsk($0.bundle) } ?? false
         let id = r.map { "\($0.bundle)|\($0.title)|\($0.artist)" } ?? ""
+        if let r, let known, known == player, !r.title.isEmpty { doubt(r, id) }
         if !web { asking?.task.cancel(); asking = nil; judged = nil } else if judged?.id != id { ask(id); return }
         guard web, judged?.ok == true, let r else {
             let hadExternal = external != nil
@@ -114,6 +125,20 @@ enum Player: String, CaseIterable {
             turn()
             LyricsService.shared.trackChanged(t)
             if r.playing { onTrackChange?() }
+        }
+    }
+
+    /// What a player says can get lost, for example while the Mac falls asleep. When macOS names another song for longer than a moment, the player has to tell.
+    private func doubt(_ r: NowPlayingReport, _ id: String) {
+        if track?.title == r.title { doubted = ""; return }
+        guard Prefs.shared.d.mediaConnected, doubted != id else { return }
+        doubted = id
+        Task {
+            try? await Task.sleep(for: .seconds(patience))
+            guard doubted == id else { return }
+            if latest?.title == r.title, track?.title != r.title { await refresh() }
+            // If the player insists on its own, the same name is no reason to ask again.
+            if track?.title == r.title { doubted = "" }
         }
     }
 
@@ -167,7 +192,13 @@ enum Player: String, CaseIterable {
         let t = Track(title: i["Name"] as? String ?? "", artist: i["Artist"] as? String ?? "", album: i["Album"] as? String ?? "",
                       duration: ((i["Duration"] as? NSNumber)?.doubleValue ?? 0) / 1000, id: i["Track ID"] as? String ?? "")
         let pos = (i["Playback Position"] as? NSNumber)?.doubleValue ?? 0
-        Task { @MainActor in self.heard.insert(.spotify); KnownTracks.remember(t); self.apply(.spotify, state: state, track: t, position: pos) }
+        Task { @MainActor in KnownTracks.remember(t); self.hear(.spotify, state: state, track: t, position: pos) }
+    }
+    /// A player says by itself what it does.
+    func hear(_ p: Player, state: String, track t: Track, position: Double) {
+        heard.insert(p)
+        news()
+        apply(p, state: state, track: t, position: position)
     }
 
     @objc nonisolated private func musicChanged(_ n: Notification) {
@@ -178,9 +209,8 @@ enum Player: String, CaseIterable {
                       duration: ((i["Total Time"] as? NSNumber)?.doubleValue ?? 0) / 1000, id: "\(title)|\(artist)")
         Task { @MainActor in
             // Apple Music does not broadcast the position, so keep ours until the script answers.
-            self.heard.insert(.music)
             let same = self.track?.id == t.id
-            self.apply(.music, state: state, track: t, position: same ? self.position() : 0)
+            self.hear(.music, state: state, track: t, position: same ? self.position() : 0)
             if Prefs.shared.d.mediaConnected { await self.refresh() }
         }
     }
@@ -208,6 +238,7 @@ enum Player: String, CaseIterable {
         setPosition(position)
         if changed {
             artwork = nil
+            artworkFor = ""
             favorite = false
             turn()
             LyricsService.shared.trackChanged(t)
@@ -223,19 +254,28 @@ enum Player: String, CaseIterable {
         Task { await AfterAsking.run { await refresh() } }
     }
 
-    func refresh() async {
+    func refresh(again: Bool = true) async {
         guard !Demo.active, external == nil else { return }
+        count += 1
+        let mine = count
         let order = [player].compactMap { $0 } + Player.allCases.filter { $0 != player }
-        for p in order where p.isRunning {
-            let script = """
+        for p in order where runs(p) {
+            let question = """
             tell application id "\(p.rawValue)"
               if player state is stopped then return "stopped"
-              set t to current track
               set sep to ASCII character 31
-              return (player state as text) & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & (duration of t as text) & sep & (player position as text) & sep & (id of t as text)
+              repeat 5 times
+                set n to id of current track
+                set t to current track
+                set r to (player state as text) & sep & (name of t) & sep & (artist of t) & sep & (album of t) & sep & (duration of t as text) & sep & (player position as text) & sep & (n as text)
+                if id of current track is n then return r
+              end repeat
             end tell
             """
-            let r = await Shell.appleScript(script)
+            // Every part is a question of its own, and the song can change between two of them.
+            let r = await script(question)
+            // While the player was answering, it said something by itself, or somebody moved the song.
+            guard mine >= newest else { if again { await refresh(again: false) }; return }
             guard r.ok else {
                 if r.err.contains("-1743") { error = tr("Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.", p.name) }
                 continue
@@ -245,6 +285,7 @@ enum Player: String, CaseIterable {
             guard f.count == 7 else { continue }
             func num(_ s: String) -> Double { Double(s.replacingOccurrences(of: ",", with: ".")) ?? 0 }
             let id = p == .spotify ? f[6] : "\(f[1])|\(f[2])"
+            newest = mine
             apply(p, state: f[0], track: Track(title: f[1], artist: f[2], album: f[3], duration: p == .spotify ? num(f[4]) / 1000 : num(f[4]), id: id), position: num(f[5]))
             if playing { break }
         }
@@ -257,13 +298,20 @@ enum Player: String, CaseIterable {
         if !Prefs.shared.d.mediaConnected {
             // Asking the player itself needs the automation permission.
         } else if p == .spotify {
-            let r = await Shell.appleScript("tell application id \"\(p.rawValue)\" to return artwork url of current track")
-            if let url = URL(string: r.out.trimmingCharacters(in: .whitespacesAndNewlines)), url.scheme == "https",
-               let (data, _) = try? await URLSession.shared.data(from: url) { image = NSImage(data: data) }
+            let r = await script("""
+            tell application id "\(p.rawValue)"
+              set sep to ASCII character 31
+              set n to id of current track
+              return n & sep & (name of current track) & sep & (artist of current track) & sep & (artwork url of current track) & sep & (id of current track)
+            end tell
+            """)
+            // Spotify may be at another song already, and its cover would stay with this one.
+            let f = r.out.trimmingCharacters(in: .newlines).components(separatedBy: "\u{1F}")
+            if f.count == 5, f[0] == f[4], f[0] == t.id || (f[1] == t.title && f[2] == t.artist), let url = URL(string: f[3]), url.scheme == "https" { image = await picture(url) }
         } else {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("karb-artwork-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: file) }
-            let r = await Shell.appleScript("""
+            let r = await script("""
             tell application id "\(p.rawValue)" to set raw to raw data of artwork 1 of current track
             set f to open for access POSIX file "\(file.path)" with write permission
             write raw to f
@@ -292,7 +340,7 @@ enum Player: String, CaseIterable {
         guard let p = player ?? Player.allCases.first(where: \.isRunning) else { return }
         Prefs.shared.d.mediaConnected = true
         Task {
-            let r = await Shell.appleScript("tell application id \"\(p.rawValue)\" to \(s)")
+            let r = await script("tell application id \"\(p.rawValue)\" to \(s)")
             if !r.ok, r.err.contains("-1743") {
                 error = tr("Karb is not allowed to control %@. Turn it on in System Settings → Privacy & Security → Automation.", p.name)
             }
@@ -305,6 +353,7 @@ enum Player: String, CaseIterable {
     func next() { pressed = (1, .now); if viaSystem { SystemNowPlaying.shared.send(.next) } else { command("next track") } }
     func previous() { pressed = (-1, .now); if viaSystem { SystemNowPlaying.shared.send(.previous) } else { command("previous track") } }
     func seek(_ s: Double) {
+        news()
         setPosition(s)
         if viaSystem { SystemNowPlaying.shared.seek(s); return }
         command("set player position to \(Int(s))")
@@ -434,14 +483,13 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
             return ((r as? HTTPURLResponse)?.statusCode ?? 0, try? JSONSerialization.jsonObject(with: d))
         }
         let exact = await get("get", [("track_name", t.title), ("artist_name", t.artist), ("album_name", t.album), ("duration", String(Int(t.duration.rounded())))])
-        let first = (exact.json as? [String: Any]).flatMap { exact.code == 200 ? found($0) : nil }
-        if let first, first.synced { return first }
+        let own = exact.code == 200 ? exact.json as? [String: Any] : nil, first = own.flatMap { found($0) }
         guard exact.code == 200 || exact.code == 404 else { return nil }
-        // The same song is often there under a shorter title or another album.
+        // The same song is often there under a shorter title or another album. Even with an exact answer the others are needed to tell whether it is right.
         let more = await get("search", [("track_name", plainTitle(t.title)), ("artist_name", t.artist)])
         guard more.code == 200 else { return first }
         var all = more.json as? [[String: Any]] ?? []
-        if let b = best(all, for: t) { return b }
+        if let b = best(all, for: t, own: own) { return b }
         // The database hands out twenty entries at most, and for a popular song the right one may not be among them.
         if !t.album.isEmpty, let more = await get("search", [("track_name", plainTitle(t.title)), ("album_name", t.album)]).json as? [[String: Any]] {
             all += more.filter { sameArtist($0["artistName"] as? String ?? "", t.artist) }
@@ -464,9 +512,30 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
         return Found(lines: p.components(separatedBy: "\n").enumerated().map { LyricLine(id: $0.offset, time: 0, text: $0.element) })
     }
 
-    /// Only a recording of the same length: in another version the lines would come at the wrong time.
-    static func best(_ all: [[String: Any]], for t: Track) -> Found? {
-        near(all, t).filter { t.duration > 0 && $0.off <= 2.5 }.lazy.compactMap { found($0.entry) }.first(where: \.synced)
+    /// Only a recording of the same length: in another version the lines would come at the wrong time. `own` is what the database itself
+    /// takes for this song. Anybody can add words there, and some are seconds late from the first line to the last. So another entry of this
+    /// length is used when it is the same words moved by a steady time, and more of the others agree with it.
+    static func best(_ all: [[String: Any]], for t: Track, own: [String: Any]? = nil) -> Found? {
+        guard t.duration > 0 else { return nil }
+        let id = own?["id"] as? Int
+        let entries = (own.map { [$0] } ?? []) + near(all, t).map(\.entry).filter { id == nil || $0["id"] as? Int != id }
+        let versions: [(lines: [LyricLine], off: Double)] = entries.compactMap { e in
+            guard let f = found(e), f.synced else { return nil }
+            return (f.lines, abs(((e["duration"] as? NSNumber)?.doubleValue ?? 0) - t.duration))
+        }
+        // Lengths are rounded in many places, but a whole second means another file. Among equals the order stays: the database's own answer, then the nearest.
+        let close = versions.indices.filter { versions[$0].off <= 2.5 }.sorted { (versions[$0].off < 1 ? 0 : 1, $0) < (versions[$1].off < 1 ? 0 : 1, $1) }
+        guard var pick = close.first else { return nil }
+        func agree(_ i: Int) -> Int { versions.filter { sameTimes(versions[i].lines, $0.lines) }.count }
+        for i in close.dropFirst() where moved(versions[pick].lines, versions[i].lines) && agree(i) > agree(pick) { pick = i }
+        return Found(lines: versions[pick].lines, synced: true)
+    }
+    /// The same recording with all the times a few seconds off, and not one with a part cut out.
+    static func moved(_ a: [LyricLine], _ b: [LyricLine]) -> Bool {
+        let d = shifts(a, b).sorted()
+        guard d.count >= 8 else { return false }
+        let middle = d[d.count / 2]
+        return abs(middle) > 1 && d.filter { abs($0 - middle) <= 1.5 }.count * 10 >= d.count * 8
     }
     /// Versions of a song often differ only in how long they fade out. When two of clearly different lengths have their lines at the
     /// same times, the rest of the song is the same, so the times fit a version of about that length too.
@@ -491,15 +560,22 @@ struct LyricLine: Identifiable, Equatable { let id: Int; let time: Double; let t
             return (f.lines, d)
         }
     }
-    static func sameTimes(_ a: [LyricLine], _ b: [LyricLine]) -> Bool {
-        func words(_ l: [LyricLine]) -> [(time: Double, text: String)] { l.map { ($0.time, $0.text.lowercased().filter { $0.isLetter || $0.isNumber }) }.filter { !$0.1.isEmpty } }
+    private static func words(_ l: [LyricLine]) -> [(time: Double, text: String)] {
+        l.map { ($0.time, $0.text.lowercased().filter { $0.isLetter || $0.isNumber }) }.filter { !$0.1.isEmpty }
+    }
+    /// How much later every line that both have comes in the second one.
+    private static func shifts(_ a: [LyricLine], _ b: [LyricLine]) -> [Double] {
         let a = words(a), b = words(b)
-        var from = 0, off: [Double] = []
+        var from = 0, d: [Double] = []
         for l in a {
             guard let i = b[from...].prefix(12).firstIndex(where: { $0.text == l.text }) else { continue }
-            off.append(abs(b[i].time - l.time)); from = i + 1
+            d.append(b[i].time - l.time); from = i + 1
         }
-        return off.count >= 8 && off.count * 2 >= min(a.count, b.count) && off.filter { $0 <= 1 }.count * 10 >= off.count * 9
+        return d
+    }
+    static func sameTimes(_ a: [LyricLine], _ b: [LyricLine]) -> Bool {
+        let d = shifts(a, b), n = min(words(a).count, words(b).count)
+        return d.count >= 8 && d.count * 2 >= n && d.filter { abs($0) <= 1 }.count * 10 >= d.count * 9
     }
     /// Words without times are the same in every version of a song.
     static func plain(_ all: [[String: Any]], for t: Track) -> Found? {

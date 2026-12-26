@@ -77,6 +77,8 @@ struct IslandLayout: Codable, Equatable {
 
     var all: [IslandItem] { left + right + below }
     var isEmpty: Bool { all.isEmpty }
+    /// Beside the camera, where a timer or a button can stand in their place.
+    var hasBars: Bool { (left + right).contains(.bars) }
 
     /// The same without anything under the camera. The rest fits in the menu bar.
     var inMenuBar: IslandLayout {
@@ -125,7 +127,7 @@ struct IslandLayout: Codable, Equatable {
     var extra: CGFloat { rows.isEmpty ? 0 : rows == [.progress] ? 14 : rows.map(\.height).reduce(0, +) + CGFloat(rows.count - 1) * 3 + 8 }
     /// With tall content below, a cover at either side fills the whole height.
     var bigCover: IslandZone? { extra < 30 ? nil : left.contains(.cover) ? .left : right.contains(.cover) ? .right : nil }
-    func size(notch: CGSize, screen: CGFloat = .infinity) -> CGSize { IslandFit(self, notch: notch, screen: screen).size }
+    func size(notch: CGSize, screen: CGFloat = .infinity, bars: CGFloat? = nil) -> CGSize { IslandFit(self, notch: notch, screen: screen, bars: bars).size }
 }
 
 /// A layout fitted to one screen. Smaller screens have less room in the menu bar and a lower camera housing,
@@ -143,17 +145,19 @@ struct IslandFit {
     static let share: CGFloat = 0.42
     static let shortest: CGFloat = 48
 
-    init(_ layout: IslandLayout, notch: CGSize, screen: CGFloat = .infinity) {
+    /// `bars` is how wide something that stands in place of the music bars is.
+    init(_ layout: IslandLayout, notch: CGSize, screen: CGFloat = .infinity, bars: CGFloat? = nil) {
         self.layout = layout
         self.notch = notch
         scale = min(1, max(0.5, (notch.height - 5) / 24))
         let most = max((screen * Self.share - notch.width) / 2, IslandLayout.coverSide)
         for z in [IslandZone.left, .right] {
-            var l = layout[z].filter { !($0 == .cover && layout.bigCover == z) }.map { (item: $0, width: $0.width * scale) }
+            var l = layout[z].filter { !($0 == .cover && layout.bigCover == z) }.map { (item: $0, width: ($0 == .bars ? bars ?? $0.width : $0.width) * scale) }
             let big = layout.bigCover == z ? IslandLayout.coverSide : 0
             func total() -> CGFloat { big + (l.isEmpty ? 0 : l.map(\.width).reduce(0, +) + CGFloat(l.count - 1) * 7 + 16) }
             for i in l.indices.reversed() where total() > most && l[i].item.isText { l[i].width = max(Self.shortest * scale, l[i].width - (total() - most)) }
-            while total() > most, !l.isEmpty { l.removeLast() }
+            // What stands in place of the bars is more important than the rest, so it always stays.
+            while total() > most, let i = l.lastIndex(where: { bars == nil || $0.item != .bars }) { l.remove(at: i) }
             items[z] = l
             wing = max(wing, total())
         }
@@ -162,19 +166,48 @@ struct IslandFit {
     var size: CGSize { CGSize(width: notch.width + wing * 2, height: notch.height + layout.extra) }
 }
 
+/// The size of the island in every frame while it grows and shrinks. The black shape, what it cuts off and what is in it all go
+/// by this one value. SwiftUI by itself moves each of them on its own, a frame or two apart, and puts something new where it
+/// will be in the end, where it waits for the edge of the island.
+struct IslandSize: ViewModifier, Animatable {
+    var size: CGSize
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { .init(size.width, size.height) }
+        set { size = CGSize(width: newValue.first, height: newValue.second) }
+    }
+    func body(content: Content) -> some View {
+        content.environment(\.islandWidth, size.width).frame(width: max(0, size.width), height: max(0, size.height), alignment: .top)
+    }
+}
+private struct IslandWidthKey: EnvironmentKey { static let defaultValue: CGFloat? = nil }
+extension EnvironmentValues { var islandWidth: CGFloat? { get { self[IslandWidthKey.self] } set { self[IslandWidthKey.self] = newValue } } }
+private struct AtEdges: ViewModifier {
+    let width: CGFloat
+    @Environment(\.islandWidth) private var now
+    func body(content: Content) -> some View { content.frame(width: now ?? width) }
+}
+extension View {
+    /// Both sides stay at the edges of the island. `width` is for an island that does not move, as in the settings.
+    func atEdges(_ width: CGFloat) -> some View { modifier(AtEdges(width: width)) }
+}
+
 struct IslandView: View {
     let layout: IslandLayout
     let notch: CGSize
     var screen: CGFloat = .infinity
+    /// A timer counts, and its numbers stand in place of the music bars.
+    var time: CGFloat?
+    /// A call is about to begin, and the way into it stands there instead.
+    var joins = false
     @ObservedObject private var m = MediaService.shared
     @ObservedObject private var display = Display.shared
 
     var body: some View {
-        let fit = IslandFit(layout, notch: notch, screen: screen), size = fit.size, big = layout.bigCover
+        let fit = IslandFit(layout, notch: notch, screen: screen, bars: time), size = fit.size, big = layout.bigCover
         ZStack(alignment: .top) {
             HStack(spacing: 0) {
                 side(.left, fit).padding(.leading, big == .left ? IslandLayout.coverSide : 0).frame(width: fit.wing)
-                Color.clear.frame(width: notch.width)
+                Spacer(minLength: 0)
                 side(.right, fit).padding(.trailing, big == .right ? IslandLayout.coverSide : 0).frame(width: fit.wing)
             }.frame(height: notch.height)
             VStack(spacing: 3) {
@@ -183,18 +216,21 @@ struct IslandView: View {
             .padding(.leading, big == .left ? IslandLayout.coverSide : 18)
             .padding(.trailing, big == .right ? IslandLayout.coverSide : 18)
             .padding(.top, notch.height)
+            // Wider with the island, but never so narrow that a title would lose its end on the way.
+            .frame(minWidth: size.width).atEdges(size.width)
             if let big {
                 ArtworkView(size: 46, radius: 10).frame(width: IslandLayout.coverSide, height: size.height)
                     .frame(maxWidth: .infinity, alignment: big == .left ? .leading : .trailing)
             }
         }
-        .frame(width: size.width, height: size.height, alignment: .top)
+        .atEdges(size.width)
+        .frame(height: size.height, alignment: .top)
     }
 
     private func side(_ z: IslandZone, _ fit: IslandFit) -> some View {
         HStack(spacing: 7) {
             ForEach(fit.items[z] ?? [], id: \.item) { i, w in
-                IslandItemView(item: i).frame(width: w / fit.scale).scaleEffect(fit.scale).frame(width: w)
+                IslandItemView(item: i, time: time != nil, joins: joins).frame(width: w / fit.scale).scaleEffect(fit.scale).frame(width: w)
             }
         }.frame(maxWidth: .infinity)
     }
@@ -216,19 +252,22 @@ struct IslandView: View {
                 }.font(.system(size: 10, weight: .medium)).monospacedDigit().foregroundStyle(.soft(0.65))
             }
         case .inline(let l):
-            HStack(spacing: 14) { ForEach(l) { IslandItemView(item: $0) } }.frame(maxWidth: .infinity)
+            HStack(spacing: 14) { ForEach(l) { IslandItemView(item: $0, time: time != nil, joins: joins) } }.frame(maxWidth: .infinity)
         }
     }
 }
 
 struct IslandItemView: View {
     let item: IslandItem
+    var time = false, joins = false
     @ObservedObject private var m = MediaService.shared
     @ObservedObject private var display = Display.shared
+    @ObservedObject private var downloads = Downloads.shared
+    @ObservedObject private var prefs = Prefs.shared
     var body: some View {
         switch item {
         case .cover: ArtworkView(size: 22, radius: 5)
-        case .bars: MusicBars(color: m.tint, playing: m.playing).frame(width: 20, height: 14)
+        case .bars: ZStack { if joins { JoinButton(small: true, place: "bars").transition(.scale(scale: 0.5).combined(with: .opacity)) } else if time { TimerTime(color: prefs.accent).transition(.scale(scale: 0.5).combined(with: .opacity)) } else if downloads.going { DownloadRing().transition(.scale(scale: 0.5).combined(with: .opacity)) } else { MusicBars(color: m.tint, playing: m.playing).frame(width: 20, height: 14).transition(.opacity) } }
         case .title: Text(m.track?.title ?? tr("Title")).strong(11)
         case .artist: Text(m.track?.artist ?? tr("Artist")).dim(11)
         case .progress: TimelineView(Ticks(every: 1, on: m.playing && display.seen)) { t in Bar(value: m.position(at: max(t.date, .now)) / max(m.track?.duration ?? 1, 1), color: m.tint, height: 4) }

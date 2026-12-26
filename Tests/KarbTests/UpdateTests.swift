@@ -1,6 +1,7 @@
 import Foundation
 import AppKit
 import Security
+import SwiftUI
 import Testing
 @testable import Karb
 
@@ -10,6 +11,14 @@ import Testing
     func v(_ s: String) -> String? { Release(github: Data(s.utf8))?.version }
     #expect(v(#"{"tag_name":"v0.4.0"}"#) == "0.4.0" && v(#"{"tag_name":"0.4"}"#) == "0.4")
     #expect(v(#"{"tag_name":"v0.4 <b>now</b>"}"#) == nil && v(#"{"message":"Not Found"}"#) == nil && v("no") == nil)
+}
+
+/// Rows in Settings are lined up by their words. The ring inside the button must not pull it down.
+@MainActor @Test func theUpdateButtonStandsLevelWithItsWords() {
+    func height(_ v: some View) -> CGFloat { NSHostingView(rootView: HStack(alignment: .firstTextBaseline) { Text(verbatim: "Karb"); v }).fittingSize.height }
+    let button = height(UpdateButton(value: nil) {}), working = height(UpdateButton(value: 0.4) {})
+    #expect(button <= 25, "\(button)")
+    #expect(working <= 25, "\(working)")
 }
 
 extension NotchBehaviour {

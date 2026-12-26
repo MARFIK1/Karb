@@ -33,6 +33,8 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     var onBusy: () -> Void = {}
     /// Replaced in tests.
     var pointer: () -> NSPoint = { NSEvent.mouseLocation }
+    /// While a button is held, something is being dragged. Replaced in tests, or they would depend on whoever uses the Mac meanwhile.
+    static var pressed: () -> Bool = { NSEvent.pressedMouseButtons != 0 }
 
     init(screen: NSScreen) {
         vm = NotchVM(screen: screen)
@@ -64,7 +66,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
             if m == .closed, self.panel.isKeyWindow { self.panel.makeFirstResponder(nil); self.panel.resignKey(); if !self.hidden { self.panel.orderFrontRegardless() } }
             self.mouseMoved(self.pointer())
         }.store(in: &bag)
-        LiveCenter.shared.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in self?.placeSensor() }.store(in: &bag)
+        LiveCenter.shared.objectWillChange.merge(with: Downloads.shared.objectWillChange, Countdown.shared.objectWillChange, Power.shared.objectWillChange, Calls.shared.objectWillChange).receive(on: RunLoop.main).sink { [weak self] _ in self?.placeSensor() }.store(in: &bag)
         vm.$mode.map { $0 != .closed }.combineLatest(vm.$hovering).map { $0 || $1 }.removeDuplicates().sink { [weak self] in if $0 { self?.onBusy() } }.store(in: &bag)
     }
 
@@ -129,32 +131,39 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         return p.y > z.minY && p.x > z.minX && p.x < z.maxX
     }
 
+    /// The pointer rests where a call can be joined.
+    func onJoin(_ p: NSPoint) -> Bool { !hidden && vm.onJoin(CGPoint(x: (p.x - panel.frame.minX) / vm.scale, y: (panel.frame.maxY - p.y) / vm.scale)) }
+    /// A call is opening, and the pointer has only just pressed the button. It must leave the island before that opens again.
+    private var joined = false
+
     func mouseMoved(_ p: NSPoint) {
         guard !hidden, !Self.menuOpen else { return }
         let inside = shape.contains(p)
+        joined = inside && vm.mode == .closed && (joined || Calls.shared.opening)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if vm.hovering != inside { withAnimation(.spring(response: 0.3, dampingFraction: 0.7)) { vm.hovering = inside } }
+        if inside { Countdown.shared.hush() }
         switch vm.mode {
         case .closed:
-            if inside, Prefs.shared.d.openOnHover, NSEvent.pressedMouseButtons == 0 {
+            if inside, Prefs.shared.d.openOnHover, !Self.pressed(), !joined, !onJoin(p) {
                 guard openTask == nil else { return }
                 openTask = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(Prefs.shared.d.hoverDelay))
                     guard let self, !Task.isCancelled else { return }
                     self.openTask = nil
-                    if self.shape.contains(self.pointer()), self.vm.mode == .closed { self.vm.open() }
+                    if self.shape.contains(self.pointer()), !self.onJoin(self.pointer()), self.vm.mode == .closed { self.vm.open() }
                 }
             } else { openTask?.cancel(); openTask = nil }
         case .open:
-            if inside { vm.keepSize() } else if NSEvent.pressedMouseButtons == 0, !shape.insetBy(dx: -14, dy: -14).contains(p) { vm.releaseSize() }
-            if shape.insetBy(dx: -14, dy: -14).contains(p) || vm.pinned || vm.arranging || editing || NSEvent.pressedMouseButtons != 0 {
+            if inside { vm.keepSize() } else if !Self.pressed(), !shape.insetBy(dx: -14, dy: -14).contains(p) { vm.releaseSize() }
+            if shape.insetBy(dx: -14, dy: -14).contains(p) || vm.pinned || vm.arranging || editing || Self.pressed() {
                 closeTask?.cancel(); closeTask = nil
             } else if closeTask == nil {
                 closeTask = Task { [weak self] in
                     try? await Task.sleep(for: .seconds(Prefs.shared.d.closeDelay))
                     guard let self, !Task.isCancelled else { return }
                     self.closeTask = nil
-                    if !self.vm.pinned, !self.vm.arranging, !self.editing, self.vm.mode == .open { self.vm.close() }
+                    if !self.vm.pinned, !self.vm.arranging, !self.editing, self.vm.mode == .open { self.vm.slip() }
                 }
             }
         case .drop, .snap: break
@@ -164,7 +173,7 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
     /// A click elsewhere ends text editing and customizing, and closes the notch.
     func clickedOutside(_ p: NSPoint) {
         guard vm.mode == .open, !shape.contains(p) else { return }
-        if !vm.pinned { vm.close() } else if vm.arranging { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } }
+        if !vm.pinned { vm.slip() } else if vm.arranging { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } }
     }
 
     /// Arrows move an outline between the buttons of the open notch, Return or the space bar runs the one it is on. True if the key was used.
@@ -294,6 +303,11 @@ final class FlushHostingView<V: View>: NSHostingView<V> {
         Prefs.shared.$d.map(\.makeRoom).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.makeRoom() }.store(in: &bag)
         // Windows move without telling anyone. One look takes about a millisecond, and there is none while the island is small anyway.
         lookAtWindows()
+        // News about a download comes while the browser lies right there, and should not first grow over it and then shrink.
+        Downloads.shared.onNews = { [weak self] in self?.makeRoom(animated: false) }
+        Countdown.shared.onNews = { [weak self] in self?.makeRoom(animated: false) }
+        Calls.shared.onNews = { [weak self] in self?.makeRoom(animated: false) }
+        Calls.shared.held = { [weak self] in let p = NSEvent.mouseLocation; return self?.notches.contains { $0.onJoin(p) } ?? false }
         Display.shared.$seen.dropFirst().filter { $0 }.receive(on: RunLoop.main).sink { [weak self] _ in self?.makeRoom(animated: false); self?.lookAtWindows() }.store(in: &bag)
         MediaService.shared.$playing.removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)
         Prefs.shared.$d.map(\.hideOverVideo).removeDuplicates().dropFirst().receive(on: RunLoop.main).sink { [weak self] _ in self?.checkFullscreen() }.store(in: &bag)

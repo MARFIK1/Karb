@@ -85,7 +85,7 @@ extension NotchBehaviour {
 
 /// A setting that a section shows but cannot put back would be easy to forget. The ones left out on purpose are named here.
 @MainActor @Test func everySettingIsEitherRestoredOrKeptOnPurpose() throws {
-    let kept: Set = ["moduleOrder", "disabledModules", "developerMode", "language", "frameColor", "hideKeyOffered", "lastAudioDevice", "profiles", "activeProfile", "launcherItems", "quickActions", "shortcutItems",
+    let kept: Set = ["moduleOrder", "disabledModules", "developerMode", "language", "frameColor", "hideKeyOffered", "lastAudioDevice", "profiles", "activeProfile", "launcherItems", "quickActions", "timerMinutes", "shortcutItems",
                      "mediaConnected", "showLyrics", "syncReminders", "screenTimeExcluded", "weatherCity", "weatherLat", "weatherLon", "weatherUseLocation", "copyFolders", "moveFolders",
                      "ollamaURL", "ollamaModel", "openaiURL", "openaiModel", "translateFrom", "translateTo", "gitlabURL"]
     var d = PrefsData(); d.developerMode = true

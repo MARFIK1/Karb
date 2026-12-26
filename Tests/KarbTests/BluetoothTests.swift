@@ -4,11 +4,11 @@ import Foundation
 import Testing
 @testable import Karb
 
-private func report(_ connected: [String], _ other: [String], on: Bool = true) -> Data {
+private func report(_ connected: [String], _ other: [String], on: Bool = true, level: Bool = true) -> Data {
     let kinds = ["AA:00:00:00:00:01": ("Buds", "Headset"), "AA:00:00:00:00:02": ("Speaker", "Speaker"), "AA:00:00:00:00:03": ("Mouse", "Mouse"), "AA:00:00:00:00:04": ("Phone", "")]
     func list(_ ids: [String], _ c: Bool) -> [[String: Any]] {
         // macOS leaves the kind out for a device that is not connected.
-        ids.map { id in [kinds[id]!.0: ["device_address": id].merging(c ? ["device_minorType": kinds[id]!.1, "device_batteryLevelMain": "82%"] : [:]) { $1 }] }
+        ids.map { id in [kinds[id]!.0: ["device_address": id].merging(c ? ["device_minorType": kinds[id]!.1].merging(level ? ["device_batteryLevelMain": "82%"] : [:]) { $1 } : [:]) { $1 }] }
     }
     return try! JSONSerialization.data(withJSONObject: ["SPBluetoothDataType": [["controller_properties": ["controller_state": on ? "attrib_on" : "attrib_off"], "device_connected": list(connected, true), "device_not_connected": list(other, false)]]])
 }
@@ -24,6 +24,14 @@ private let paired = [PairedDevice(id: "aa-00-00-00-00-01", major: 4, used: Date
     #expect(r.devices[0].levels.map(\.1) == [86, 84, 12] && r.devices[0].charge == 84)
     #expect(r.devices[1].levels.isEmpty && r.devices[1].charge == nil)
     #expect(BluetoothService.parse(Data("oops".utf8)) == nil && BluetoothService.parse(report([], [], on: false))?.on == false)
+}
+
+/// The lines are the ones that macOS 26 writes.
+@Test func levelsOfOtherMakersAreFound() {
+    let text = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=4242)\t80%; AC attached; not charging present: true\n -Some Buds 2 (id=4711)\t30%; discharging present: true\n"
+        + " -Kasia's (id=7) buds (id=1)\t100%; charged present: true\n -Pair (id=2)\t60%; discharging present: true\n -Pair (id=3)\t40%; discharging present: true\n -Gone (id=4)\t10%; discharging present: false\n -Odd (id=5)\t(no estimate)\n"
+    #expect(BluetoothService.levels(text) == ["InternalBattery-0": 80, "Some Buds 2": 30, "Kasia's (id=7) buds": 100, "Pair": 40])
+    #expect(BluetoothService.levels("").isEmpty)
 }
 
 @Test func theHeadphonesUsedLastAreFound() throws {
@@ -84,6 +92,39 @@ extension NotchBehaviour {
         #expect(b.failed == nil && b.headphones?.connected == true)
     }
 
+    /// The report has no level for these, and what follows batteries learns it only a moment after they connect.
+    @Test func headphonesThatSayLaterHowFullTheyAre() async {
+        let p = Prefs.shared, saved = p.d, s = Fake(), b = fake(s), power = Power.shared
+        defer { p.d = saved; power.hide() }
+        p.d = PrefsData(); p.d.lastAudioDevice = buds
+        var line = "", looks = 0, said: [String] = []
+        s.connected = [buds]; b.patience = .milliseconds(30)
+        b.report = { report(s.connected, [buds].filter { !s.connected.contains($0) }, level: false) }
+        b.batteries = {
+            looks += 1
+            if let n = power.news { said.append(Power.words(n, nil, settled: true).detail) }
+            if looks == 3 { line = " -Buds (id=1)\t30%; discharging present: true\n" }
+            return line
+        }
+        await b.welcome(buds, "Buds")
+        #expect(said == [tr("Connected"), tr("Connected")] && looks == 3 && b.headphones?.charge == 30)
+        #expect(power.news.map { Power.words($0, nil, settled: true).detail } == "\(tr("Connected")) · 30%")
+        // Known at once: says so at once, and does not ask again.
+        looks = 10; await b.welcome(buds, "Buds")
+        #expect(looks == 11 && power.news.map { Power.words($0, nil, settled: true).detail } == "\(tr("Connected")) · 30%")
+        // Off again before it has said anything.
+        line = ""; looks = 20
+        b.batteries = { looks += 1; if looks == 22, let d = b.headphones { power.show(.gear(d, .gone)) }; return "" }
+        await b.welcome(buds, "Buds")
+        #expect(looks == 22 && power.news.map { Power.words($0, nil, settled: true).detail } == tr("Disconnected"))
+        // Nearly empty is a warning here too, and nothing is asked when the report knows the level.
+        b.batteries = { looks += 1; return " -Buds (id=1)\t12%; discharging present: true\n" }
+        await b.welcome(buds, "Buds")
+        #expect(power.news.map { Power.words($0, nil, settled: true).detail } == "\(tr("Low battery")) · 12%")
+        looks = 30; b.report = { report([buds], []) }; await b.refresh()
+        #expect(looks == 30 && b.headphones?.charge == 82)
+    }
+
     @Test func theHeadphonesButtonTurnsBluetoothOnAndHelpsWithoutHeadphones() async {
         let p = Prefs.shared, saved = p.d, s = Fake(), b = fake(s)
         defer { p.d = saved }
@@ -110,7 +151,7 @@ extension NotchBehaviour {
         QuickAction.add(.bluetooth) // no room
         #expect(h.steps.isEmpty)
         QuickAction.remove(.mute); QuickAction.add(.bluetooth); QuickAction.move(7 - 1, 0)
-        #expect(QuickAction.shown.first == .sleepTimer && QuickAction.shown.last == .bluetooth && QuickAction.left == [.mute] && h.steps.count == 3)
+        #expect(QuickAction.shown.first == .timer && QuickAction.shown.last == .bluetooth && QuickAction.left == [.mute] && h.steps.count == 3)
         h.undo(); h.undo(); h.undo()
         #expect(p.d.quickActions == QuickAction.usual)
         p.d.quickActions = [.airdrop]; h.clear()
@@ -122,6 +163,9 @@ extension NotchBehaviour {
         old["accentHex"] = "#C77DFF"
         let d = PrefsData.merged(saved: old)
         #expect(d.quickActions == QuickAction.usual && !d.coverButtons && d.accentHex == "#C77DFF")
+        // The timer stands where the sleep timer stood until 0.5.
+        old["quickActions"] = ["sleepTimer", "airdrop"]
+        #expect(PrefsData.merged(saved: old).quickActions == [.timer, .airdrop])
     }
 
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func actionsAreRemovedAndAddedOnTheIsland() async throws {

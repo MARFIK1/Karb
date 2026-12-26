@@ -61,6 +61,10 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
 
     /// The ways out of the app, replaced in tests.
     var report: () async -> Data? = { let r = await Shell.run("/usr/sbin/system_profiler", ["SPBluetoothDataType", "-json"]); return r.ok ? Data(r.out.utf8) : nil }
+    /// Every battery that macOS follows. Headphones of many makers are only here, while the report above has nothing about theirs.
+    var batteries: () async -> String = { await Shell.run("/usr/bin/pmset", ["-g", "accps"]).out }
+    /// Between two looks at headphones that have not yet said how full they are.
+    var patience = Duration.seconds(1.2)
     var paired: () -> [PairedDevice] = { (IOBluetoothDevice.pairedDevices() as? [IOBluetoothDevice] ?? []).map { PairedDevice(id: $0.addressString ?? "", major: UInt32($0.deviceClassMajor), used: $0.recentAccessDate()) } }
     var open: (String) async -> Bool = { await Connection.open($0) }
     var shut: (String) -> Void = { IOBluetoothDevice(addressString: $0)?.closeConnection() }
@@ -100,23 +104,42 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
         if fresh, UInt32(device.deviceClassMajor) == Self.audioMajor { remember(id) }
         Task {
             try? await Task.sleep(for: .seconds(1.5))
+            if fresh { await welcome(id, name) } else { await refresh() }
+        }
+    }
+    /// Says on the island what has connected, and adds how full it is as soon as macOS knows, which can take a few seconds.
+    func welcome(_ id: String, _ name: String) async {
+        await refresh()
+        guard Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) else { return }
+        func now() -> BTDevice { devices.first { Self.same($0.id, id) } ?? BTDevice(id: id, name: name, kind: "", levels: [], audio: true) }
+        var d = now()
+        Power.shared.show(.gear(d, warned.contains(d.id) ? .weak : .connected))
+        for _ in 0..<3 where d.levels.isEmpty {
+            try? await Task.sleep(for: patience)
             await refresh()
-            guard fresh, Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) else { return }
-            let d = devices.first { Self.same($0.id, id) }
-            LiveCenter.shared.post(icon: d?.icon ?? "headphones", text: d?.charge.map { "\($0)%" } ?? tr("On"), below: name, seconds: 3.5)
+            // Something else may be there by now, such as a warning or that it is gone again.
+            guard Power.shared.news == .gear(d, .connected) else { return }
+            d = now()
+            if !d.levels.isEmpty { Power.shared.show(.gear(d, .connected)) }
         }
     }
 
     @objc private func disconnected(_ n: IOBluetoothUserNotification, device: IOBluetoothDevice) {
         n.unregister()
-        let name = device.name ?? tr("Device")
-        let icon = devices.first { $0.name == name }?.icon ?? "headphones"
-        if Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) { LiveCenter.shared.post(icon: icon, text: tr("Off"), below: name, seconds: 2.5) }
+        let name = device.name ?? tr("Device"), id = device.addressString ?? ""
+        let d = devices.first { Self.same($0.id, id) } ?? BTDevice(id: id, name: name, kind: "", levels: [], audio: true)
+        if Prefs.shared.d.liveBluetooth, Prefs.shared.isOn(.bluetooth) { Power.shared.show(.gear(d, .gone)) }
         Task { await refresh() }
     }
 
     func refresh() async {
-        guard let data = await report(), let r = Self.parse(data) else { return }
+        guard let data = await report(), var r = Self.parse(data) else { return }
+        if r.devices.contains(where: { $0.connected && $0.levels.isEmpty }) {
+            let known = Self.levels(await batteries())
+            for i in r.devices.indices where r.devices[i].connected && r.devices[i].levels.isEmpty {
+                if let l = known[r.devices[i].name] { r.devices[i].levels = [("", l)] }
+            }
+        }
         let found = Self.sort(r.devices, paired: paired(), last: Prefs.shared.d.lastAudioDevice)
         if on != r.on { on = r.on }
         if devices != found { devices = found }
@@ -126,7 +149,7 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
             guard let low = d.levels.map(\.1).min() else { continue }
             if low <= 15, !warned.contains(d.id) {
                 warned.insert(d.id)
-                if Prefs.shared.d.liveBluetooth { LiveCenter.shared.post(icon: d.icon, text: "\(low)%", below: tr("%@: low battery", d.name), seconds: 5) }
+                if Prefs.shared.d.liveBluetooth { Power.shared.show(.gear(d, .weak)) }
             } else if low > 25 { warned.remove(d.id) }
         }
     }
@@ -228,6 +251,19 @@ struct PairedDevice { var id: String; var major: UInt32; var used: Date? }
         }
         func rank(_ d: BTDevice) -> Int { (d.connected ? 0 : 4) + (d.audio ? 0 : 2) + (same(d.id, last) ? 0 : 1) }
         return known.sorted { a, b in rank(a) != rank(b) ? rank(a) < rank(b) : a.used != b.used ? (a.used ?? .distantPast) > (b.used ?? .distantPast) : a.name < b.name }
+    }
+
+    /// By name, out of lines like " -Buds (id=4711)	30%; discharging present: true".
+    nonisolated static func levels(_ text: String) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for l in text.split(separator: "\n") where l.hasPrefix(" -") && !l.hasSuffix("present: false") {
+            guard let id = l.range(of: " (id=", options: .backwards), let tab = l.range(of: "\t", range: id.upperBound..<l.endIndex),
+                  let end = l.range(of: "%", range: tab.upperBound..<l.endIndex), let n = Int(l[tab.upperBound..<end.lowerBound]), (0...100).contains(n) else { continue }
+            let name = String(l[l.index(l.startIndex, offsetBy: 2)..<id.lowerBound])
+            // Two parts under one name: the weaker one decides how long the music plays.
+            out[name] = min(n, out[name] ?? 100)
+        }
+        return out
     }
 
     nonisolated static func parse(_ data: Data) -> (on: Bool, devices: [BTDevice])? {

@@ -12,7 +12,10 @@ struct EventItem: Identifiable, Equatable {
     var calendar: String
     var location: String
     var notes: String
+    /// Leads into a video call.
     var url: URL?
+    /// Cancelled, or the user has said no.
+    var off = false
 }
 
 /// Calendar events and reminders. Access is requested only from a button the user presses.
@@ -63,9 +66,10 @@ struct EventItem: Identifiable, Equatable {
         let to = max(cal.date(byAdding: .day, value: 45, to: monthStart)!, cal.date(byAdding: .day, value: 14, to: .now)!)
         let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
         events = found.map { e in
-            EventItem(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)", title: e.title ?? "",
+            let url = CallLink.find(e.url, in: [e.location, e.notes])
+            return EventItem(id: (e.eventIdentifier ?? UUID().uuidString) + "\(e.startDate.timeIntervalSince1970)", title: e.title ?? "",
                       start: e.startDate, end: e.endDate, allDay: e.isAllDay, color: Color(nsColor: e.calendar.color),
-                      calendar: e.calendar.title, location: e.location ?? "", notes: e.notes ?? "", url: Self.meetingURL(e))
+                      calendar: e.calendar.title, location: e.location ?? "", notes: e.notes ?? "", url: url, off: url != nil && Self.isOff(e))
         }.sorted { $0.start < $1.start }
     }
 
@@ -76,18 +80,8 @@ struct EventItem: Identifiable, Equatable {
 
     var upcoming: [EventItem] { events.filter { !$0.allDay && $0.end > .now } }
     var next: EventItem? { events.first { !$0.allDay && $0.start > .now } }
-
-    /// Finds a video call link so the event can be joined with one click.
-    private static func meetingURL(_ e: EKEvent) -> URL? {
-        let hosts = ["zoom.us", "meet.google.com", "teams.microsoft.com", "teams.live.com", "webex.com", "whereby.com"]
-        func isCall(_ u: URL) -> Bool {
-            guard u.scheme == "https", let h = u.host?.lowercased() else { return false }
-            return hosts.contains { h == $0 || h.hasSuffix("." + $0) }
-        }
-        if let u = e.url, isCall(u) { return u }
-        let text = [e.location, e.notes].compactMap { $0 }.joined(separator: " ")
-        guard let det = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return nil }
-        return det.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap(\.url).first(where: isCall)
+    private static func isOff(_ e: EKEvent) -> Bool {
+        e.status == .canceled || (e.attendees ?? []).contains { $0.isCurrentUser && $0.participantStatus == .declined }
     }
 
     func loadDemo() {

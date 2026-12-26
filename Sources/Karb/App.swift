@@ -97,7 +97,7 @@ import SwiftUI
     private func startServices() {
         CalendarService.shared.start(); TodoStore.shared.start(); NotesStore.shared.start(); ShelfStore.shared.start()
         MediaService.shared.start(); ScreenTimeService.shared.start(); HealthService.shared.start(); HUDService.shared.start()
-        UpdateService.shared.start(); WeatherService.shared.start(); BluetoothService.shared.start(); CodeHosting.shared.start(); NotificationsService.shared.start(); LiveCenter.shared.start()
+        UpdateService.shared.start(); WeatherService.shared.start(); BluetoothService.shared.start(); CodeHosting.shared.start(); NotificationsService.shared.start(); Downloads.shared.start(); Countdown.shared.start(); Calls.shared.start(); LiveCenter.shared.start()
 
         MediaService.shared.onTrackChange = {
             guard Prefs.shared.d.hudTrackChange, !Prefs.shared.d.musicIsland.all.contains(.title), Prefs.shared.d.liveMedia, let t = MediaService.shared.track else { return }
@@ -208,6 +208,10 @@ import SwiftUI
 @MainActor enum Snapshot {
     /// The version that will follow this one.
     private static var next: String { let n = UpdateService.shared.current.split(separator: ".").map { Int($0) ?? 0 }; return "\(n.first ?? 0).\((n.dropFirst().first ?? 0) + 1).0" }
+    private static func call(_ seconds: Double, _ title: String = "Weekly catch-up", _ link: String = "https://meet.google.com/abc-defg-hij") -> EventItem {
+        let at = Date.now.addingTimeInterval(seconds)
+        return EventItem(id: title, title: title, start: at, end: at.addingTimeInterval(1800), allDay: false, color: .blue, calendar: "Demo", location: "", notes: "", url: URL(string: link))
+    }
     private static let ask = #"{"hook_event_name":"PermissionRequest","tool_name":"Bash","session_id":"a","cwd":"/demo/karb","tool_input":{"command":"git push origin shelf-animations","description":"Push the branch","timeout":60000}}"#
     static func run(to dir: URL) async {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -222,6 +226,8 @@ import SwiftUI
         func shot(_ name: String, height: CGFloat, then: @escaping () -> Void = {}) async { await save(NotchRootView(vm: vm).frame(width: 900 * k, height: height * k).background(LinearGradient(colors: [Color(hex: "#3B4A7A"), Color(hex: "#C98B6B")], startPoint: .top, endPoint: .bottom)), CGSize(width: 900 * k, height: height * k), dir.appendingPathComponent(name + ".png"), then) }
         let lc = LiveCenter.shared
         if want("live") {
+        // The sample events have fixed hours, and one of them must not come into the pictures when it is near.
+        Prefs.shared.d.liveCalendar = false
         for (n, i) in [("live-idle", nil), ("live-media", LiveItem(id: "media", kind: .media)), ("live-pomodoro", LiveItem(id: "p", kind: .pomodoro)),
                        ("live-volume", LiveItem(id: "level", kind: .level(icon: "speaker.wave.2.fill", value: 0.6))),
                        ("live-notice", LiveItem(id: "n", kind: .notice(icon: "airpodspro", image: nil, text: "84%"), below: "AirPods Pro"))] as [(String, LiveItem?)] {
@@ -234,6 +240,48 @@ import SwiftUI
             if n == "working" || n == "moved" { vm.crowded = true; await shot(n == "moved" ? "moved-crowded" : "update-crowded", height: 100); vm.crowded = false }
         }
         u.demo(.none); lc.demo(nil)
+        let dl = Downloads.shared, half = Downloads.Reading(got: 13_000_000, total: 24_000_000, left: 4), report = Downloads.Done(files: [URL(fileURLWithPath: "/demo/Report 2027 final version for the printer.pdf")], bytes: 24_000_000)
+        dl.demo(.began, count: 1, half); await shot("download-began", height: 130)
+        dl.demo(.began, count: 3, half); await shot("download-three", height: 130)
+        dl.demo(.done, done: report); await shot("download-done", height: 130); vm.crowded = true; await shot("download-done-crowded", height: 100); vm.crowded = false
+        dl.demo(nil, count: 1, half); await shot("download-small", height: 100)
+        dl.demo(nil, count: 1, Downloads.Reading(got: 128_000_000)); await shot("download-unknown", height: 100)
+        dl.demo(nil, count: 1, half); lc.demo(LiveItem(id: "media", kind: .media)); await shot("download-music", height: 100); lc.demo(nil); dl.demo(nil)
+        let power = Power.shared, buds = BTDevice(id: "1", name: "AirPods Pro", kind: "Headphones", levels: [("L", 86), ("R", 84), (BTDevice.box, 60)], audio: true)
+        let cans = BTDevice(id: "2", name: "WH-1000XM5", kind: "Headset", levels: [("", 84)], audio: true)
+        let states: [(String, Battery, Power.News)] = [
+            ("charging", Battery(percent: 62, onAC: true, charging: true, toFull: 82), .charger), ("plugged", Battery(percent: 62, onAC: true, charging: true), .charger),
+            ("paused", Battery(percent: 80, onAC: true, charging: false), .charger), ("weak-charger", Battery(percent: 34, onAC: true, charging: false), .charger),
+            ("unplugged", Battery(percent: 80, onAC: false, charging: false), .unplugged), ("unplugged-time", Battery(percent: 55, onAC: false, charging: false, toEmpty: 381), .unplugged),
+            ("buds-gone", Battery(percent: 62, onAC: false, charging: false), .gear(buds, .gone)),
+            ("full", Battery(percent: 100, onAC: true, charging: false, full: true), .charger),
+            ("low", Battery(percent: 20, onAC: false, charging: false, toEmpty: 52), .low), ("very-low", Battery(percent: 10, onAC: false, charging: false, toEmpty: 24), .low),
+            ("buds", Battery(percent: 62, onAC: false, charging: false), .gear(buds, .connected)), ("headphones", Battery(percent: 62, onAC: false, charging: false), .gear(cans, .connected)),
+            ("mouse", Battery(percent: 62, onAC: false, charging: false), .gear(BTDevice(id: "3", name: "MX Mouse", kind: "Mouse", levels: [("", 12)]), .weak)),
+            ("speaker", Battery(percent: 62, onAC: false, charging: false), .gear(BTDevice(id: "4", name: "Kitchen Speaker", kind: "Speaker", levels: [], audio: true), .connected))]
+        for (n, b, news) in states {
+            power.demo(b, news); await shot("power-\(n)", height: 130)
+            if ["charging", "unplugged", "low", "buds", "buds-gone"].contains(n) { vm.crowded = true; await shot("power-\(n)-crowded", height: 100); vm.crowded = false }
+        }
+        power.demo(Battery(percent: 9, onAC: false, charging: false)); await shot("power-sign", height: 100); power.demo(nil)
+        let calls = Calls.shared, m = MediaService.shared, was = m.playing
+        m.playing = false
+        calls.demo(Self.call(115), large: true); await shot("call-soon", height: 130)
+        calls.demo(Self.call(-1), large: true); await shot("call-now", height: 130)
+        calls.demo(Self.call(-190, "Quarterly planning with the whole team and guests", "https://teams.microsoft.com/l/meetup-join/x"), large: true); await shot("call-long", height: 130)
+        calls.demo(Self.call(115), large: true, opening: true); await shot("call-opening", height: 130)
+        vm.crowded = true; await shot("call-opening-crowded", height: 100); vm.crowded = false
+        calls.demo(Self.call(75)); await shot("call-small", height: 100)
+        m.playing = true; await shot("call-music", height: 100); vm.crowded = true; await shot("call-music-crowded", height: 100); vm.crowded = false
+        calls.demo(nil); m.playing = was
+        let time = Countdown.shared
+        time.demo(.running, left: 383); await shot("timer-small", height: 100)
+        time.demo(.running, left: 4192, of: 5400, sleeps: true); await shot("timer-long", height: 100)
+        time.demo(.paused, left: 83); await shot("timer-paused", height: 100)
+        time.demo(.running, left: 383); lc.demo(LiveItem(id: "media", kind: .media)); await shot("timer-music", height: 100)
+        vm.crowded = true; await shot("timer-music-crowded", height: 100); vm.crowded = false; lc.demo(nil)
+        time.demo(.over); await shot("timer-over", height: 130); vm.crowded = true; await shot("timer-over-crowded", height: 100); vm.crowded = false
+        time.demo(.over, sleeps: true); await shot("timer-night", height: 130); time.demo(.off)
         lc.demo(LiveItem(id: "media", kind: .media)); vm.crowded = true; await shot("island-crowded", height: 100); vm.crowded = false; lc.demo(nil)
         for (n, l) in [("slim", IslandLayout.slim), ("small", .small), ("mixed", IslandLayout(left: [.previous, .playPause, .next], right: [.cover, .bars], below: [.title, .progress, .clock, .battery, .weather]))] {
             Prefs.shared.d.musicIsland = l; lc.demo(LiveItem(id: "media", kind: .media)); await shot("island-\(n)", height: 110)
@@ -260,6 +308,7 @@ import SwiftUI
         AmbientColorService.shared.clear()
         vm.mode = .drop; await shot("drop", height: 200)
         vm.mode = .snap; vm.snapHover = .leftHalf; await shot("snap", height: 230)
+        Prefs.shared.d.liveCalendar = true
         }
         if want("module") {
         vm.mode = .open
@@ -271,8 +320,23 @@ import SwiftUI
         await shot("tasks-edit", height: vm.size.height + 30, then: { TaskEdit.latest?.edit(TodoStore.shared.items[0]); if let t = TodoStore.shared.active.last { TaskEdit.latest?.delete(t) } })
         vm.module = .dashboard; Prefs.shared.d.profiles[0].slots = [.media, .launcher, .toggles]
         QuickToggles.shared.stayAwake(); vm.ask(.awake); await shot("awake-ask", height: vm.size.height + 30)
-        QuickToggles.shared.stayAwake(6840); vm.ask(.sleep); await shot("sleep-ask", height: vm.size.height + 30); QuickToggles.shared.stopAwake(); vm.ask(nil)
+        QuickToggles.shared.stayAwake(6840); vm.ask(.timer); await shot("timer-ask", height: vm.size.height + 30); vm.ask(.minutes); await shot("timer-minutes", height: vm.size.height + 30); QuickToggles.shared.stopAwake(); vm.ask(nil)
+        let time = Countdown.shared
+        time.demo(.running, left: 383); await shot("timer-strip", height: vm.size.height + 30)
+        time.demo(.paused, left: 383, sleeps: true); await shot("timer-strip-paused", height: vm.size.height + 30)
+        time.demo(.over); await shot("timer-strip-over", height: vm.size.height + 30)
+        time.demo(.over, sleeps: true); await shot("timer-strip-night", height: vm.size.height + 30); time.demo(.off)
+        let calls = Calls.shared
+        calls.demo(Self.call(115)); await shot("call-strip", height: vm.size.height + 30)
+        calls.demo(Self.call(-190, "Quarterly planning with the whole team and guests", "https://teams.microsoft.com/l/meetup-join/x")); await shot("call-strip-long", height: vm.size.height + 30)
+        time.demo(.running, left: 383); await shot("call-strip-timer", height: vm.size.height + 30); time.demo(.off); calls.demo(nil)
         Prefs.shared.d.profiles[0].slots = PrefsData().profiles[0].slots
+        let dl = Downloads.shared, half = Downloads.Reading(got: 13_000_000, total: 24_000_000, left: 4), report = URL(fileURLWithPath: "/demo/Report 2027 final version for the printer.pdf")
+        dl.demo(nil, count: 1, half); await shot("download-strip", height: vm.size.height + 30)
+        dl.demo(nil, done: Downloads.Done(files: [report], bytes: 24_000_000)); await shot("download-strip-done", height: vm.size.height + 30)
+        dl.demo(nil, count: 2, half, done: Downloads.Done(files: [report], bytes: 24_000_000)); await shot("download-strip-both", height: vm.size.height + 30)
+        dl.demo(nil, done: Downloads.Done(files: [report, report, report], bytes: 61_000_000)); await shot("download-strip-three", height: vm.size.height + 30); dl.demo(nil)
+        time.demo(.running, left: 383); dl.demo(nil, count: 1, half, done: Downloads.Done(files: [report], bytes: 24_000_000)); await shot("timer-strip-download", height: vm.size.height + 30); dl.demo(nil); time.demo(.off)
         // Lower modules inside the height that a taller one left behind.
         vm.module = .screenTime; vm.keepSize()
         for m in ModuleID.allCases where m.contentHeight < vm.contentHeight { vm.module = m; await shot("tall-\(m.rawValue)", height: vm.size.height + 30) }

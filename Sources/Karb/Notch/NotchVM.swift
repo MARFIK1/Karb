@@ -20,8 +20,14 @@ import SwiftUI
     /// The question at the bottom of the open notch, and what takes it away when nobody answers.
     @Published private(set) var asking: TimeQuestion?
     private var askingEnds: Task<Void, Never>?
+    private var patience = 10.0
+    /// What has been chosen for the timer so far, before it starts.
+    @MainActor struct Timing { var sleeps = false; var minutes = Prefs.shared.d.timerMinutes }
+    @Published var timing = Timing()
     func ask(_ q: TimeQuestion?, seconds: Double = 10) {
         askingEnds?.cancel()
+        if asking == nil, q != nil { timing = Timing() }
+        patience = seconds
         withAnimation(.easeOut(duration: 0.15)) { asking = q }
         if q != nil { askingEnds = Task { [weak self] in try? await Task.sleep(for: .seconds(seconds)); if !Task.isCancelled { self?.ask(nil) } } }
     }
@@ -31,6 +37,10 @@ import SwiftUI
     @Published var snapHover: SnapLayout?
     /// Tile frames in the root view's coordinates (top-left origin), for hit testing during a window drag.
     var snapFrames: [SnapLayout: CGRect] = [:]
+    /// Where the buttons to join a call are, in the same coordinates.
+    var joins: [String: CGRect] = [:]
+    /// The pointer is on such a button of the closed island, or almost.
+    func onJoin(_ p: CGPoint) -> Bool { mode == .closed && Calls.shared.waiting && joins.values.contains { $0.insetBy(dx: -5, dy: -6).contains(p) } }
 
     /// The tallest content since the notch opened, and whether the undo notice was there. Shrinking would pull the bar
     /// from under the pointer, and the notch would close because the pointer seems to have left it.
@@ -74,13 +84,16 @@ import SwiftUI
     }
 
     var contentHeight: CGFloat { max(module.contentHeight, tallest) }
-    var noticeHeight: CGFloat { hadNotice || arranging || asking != nil || LayoutHistory.shared.notice != nil ? Self.noticeBar : 0 }
+    /// Something goes on that has buttons at the bottom of the open notch.
+    var strips: Bool { Downloads.shared.strip || Countdown.shared.stage != .off || Calls.shared.waiting }
+    private var hasNotice: Bool { arranging || asking != nil || LayoutHistory.shared.notice != nil || strips }
+    var noticeHeight: CGFloat { hadNotice || hasNotice ? Self.noticeBar : 0 }
 
     /// Remembers the current size while the pointer is on the notch.
     func keepSize() {
         guard mode == .open else { return }
         if tallest < module.contentHeight { tallest = module.contentHeight }
-        if !hadNotice, arranging || asking != nil || LayoutHistory.shared.notice != nil { hadNotice = true }
+        if !hadNotice, hasNotice { hadNotice = true }
     }
     /// The pointer is elsewhere, so the notch may take its natural size again.
     func releaseSize() {
@@ -91,21 +104,25 @@ import SwiftUI
     var openWidth: CGFloat { min(780 * Prefs.shared.d.widthScale, Self.panelSize.width - 60, screenWidth - 60) }
 
     func layout(_ i: LiveItem, crowded: Bool? = nil) -> IslandLayout? { crowded ?? self.crowded ? i.layout?.inMenuBar : i.layout }
+    /// How much room the button to join a call or the numbers of a timer take where the music bars usually are.
+    var barsWidth: CGFloat? { LiveCenter.shared.joinsMusic ? JoinButton.width(small: true) : Countdown.shared.counting ? (Countdown.shared.isLong ? 48 : 36) : nil }
     /// An event waits for a long time, so its name makes room too. Short notices and questions keep their text.
     func below(_ i: LiveItem, crowded: Bool? = nil) -> String? {
         if case .event = i.kind, crowded ?? self.crowded { return nil }
+        if isLarge(i, crowded: crowded) { return nil }
         return i.below
     }
-    /// The update has a picture and two lines under the camera, or only a small ring beside it when there is no room.
-    static let updateSize = CGSize(width: 300, height: 58)
-    private func updateSize(crowded: Bool) -> CGSize? {
-        guard case .update = LiveCenter.shared.current?.kind, !crowded else { return nil }
-        return CGSize(width: max(Self.updateSize.width, notch.width + 24), height: notch.height + Self.updateSize.height)
+    /// An update, news about a download or a battery, a call and the end of a timer have a picture and two lines under the camera, or only a small sign beside it when there is no room.
+    static let largeSize = CGSize(width: 300, height: 58)
+    func isLarge(_ i: LiveItem, crowded: Bool? = nil) -> Bool { !(crowded ?? self.crowded) && (i.kind == .update || i.kind == .bell || i.kind == .power || (i.kind == .call && (Calls.shared.large || Calls.shared.opening)) || (i.kind == .download && Downloads.shared.news != nil)) }
+    private func largeSize(_ i: LiveItem, crowded: Bool) -> CGSize? {
+        guard isLarge(i, crowded: crowded) else { return nil }
+        return CGSize(width: max(Self.largeSize.width + (i.kind == .power ? PowerIsland.extra : i.kind == .call ? CallIsland.extra : 0), notch.width + 24), height: notch.height + Self.largeSize.height)
     }
     /// What the closed island would cover below the menu bar if it did not make room, in real points: how wide and how far down.
     var reachBelow: CGSize? {
         guard let i = LiveCenter.shared.current else { return nil }
-        let s = updateSize(crowded: false) ?? layout(i, crowded: false)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + i.wing * 2, height: notch.height + (below(i, crowded: false) == nil ? 0 : 24))
+        let s = largeSize(i, crowded: false) ?? layout(i, crowded: false)?.size(notch: notch, screen: screenWidth, bars: barsWidth) ?? CGSize(width: notch.width + i.wing * 2, height: notch.height + (below(i, crowded: false) == nil ? 0 : 24))
         return s.height > notch.height + 1 ? CGSize(width: s.width * scale, height: (s.height - notch.height) * scale) : nil
     }
 
@@ -127,23 +144,46 @@ import SwiftUI
                 let c: CGFloat = AmbientColorService.shared.color == nil && !LiveCenter.shared.light ? 0 : 1
                 return CGSize(width: notch.width + max(c * 12, hovering ? 14 : 0), height: notch.height + max(c * 5, hovering ? 4 : 0))
             }
-            let s = updateSize(crowded: crowded) ?? layout(l)?.size(notch: notch, screen: screenWidth) ?? CGSize(width: notch.width + l.wing * 2, height: notch.height + (below(l) == nil ? 0 : 24))
+            let s = largeSize(l, crowded: crowded) ?? layout(l)?.size(notch: notch, screen: screenWidth, bars: barsWidth) ?? CGSize(width: notch.width + l.wing * 2, height: notch.height + (below(l) == nil ? 0 : 24))
             return CGSize(width: s.width + (hovering ? 10 : 0), height: max(s.height, notch.height + lineRoom) + (hovering ? 3 : 0))
         }
     }
 
-    func open(_ m: ModuleID? = nil) {
-        if let m { module = m } else if mode == .closed, !PermissionCenter.shared.pending.isEmpty, Prefs.shared.isOn(.aiCoding) { module = .aiCoding } else if !Prefs.shared.d.rememberLastModule, mode == .closed { module = Prefs.shared.d.defaultModule }
+    /// Where somebody was when the pointer slipped off the notch.
+    private struct Place { let module: ModuleID, showingAll: Bool, asking: TimeQuestion?, patience: Double, timing: Timing, left: Date }
+    private var place: Place?
+
+    func open(_ m: ModuleID? = nil, now: Date = .now) {
+        let asked = !PermissionCenter.shared.pending.isEmpty && Prefs.shared.isOn(.aiCoding)
+        let back = m == nil && mode == .closed && !asked ? place.flatMap { now.timeIntervalSince($0.left) <= Unfinished.Kind.place.patience ? $0 : nil } : nil
+        if mode == .closed { place = nil; Unfinished.shared.opens(now) }
+        if let m { module = m } else if let back { module = back.module } else if mode == .closed, asked { module = .aiCoding } else if !Prefs.shared.d.rememberLastModule, mode == .closed { module = Prefs.shared.d.defaultModule }
         // A module asked for by name opens even when it is not in the bar.
-        if !(m == nil ? Prefs.shared.enabledModules : Prefs.shared.availableModules).contains(module) { module = Prefs.shared.enabledModules.first ?? .dashboard }
+        if !(m == nil && back == nil ? Prefs.shared.enabledModules : Prefs.shared.availableModules).contains(module) { module = Prefs.shared.enabledModules.first ?? .dashboard }
         if module == .notifications { NotificationsService.shared.unread = 0 }
         guard mode != .open else { return }
+        Countdown.shared.hush()
         if Prefs.shared.d.haptics { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+        if let back {
+            showingAll = back.showingAll
+            if let q = back.asking { ask(q, seconds: back.patience); timing = back.timing }
+        }
         withAnimation(.spring(response: 0.38, dampingFraction: 0.78)) { mode = .open }
     }
 
-    func close() {
+    /// The pointer has left, maybe only by accident. Whoever comes back soon finds everything as it was.
+    func slip(now: Date = .now) {
+        guard mode == .open else { return close() }
+        let p = Place(module: module, showingAll: showingAll, asking: asking, patience: patience, timing: timing, left: now)
+        close(slipped: true, now)
+        place = p
+    }
+
+    func close() { close(slipped: false, .now) }
+    private func close(slipped: Bool, _ now: Date) {
         guard mode != .closed else { return }
+        place = nil
+        if mode == .open { Countdown.shared.read(); Calls.shared.seen(); Unfinished.shared.closes(slipped: slipped, now) }
         withAnimation(.spring(response: 0.34, dampingFraction: 0.9)) { mode = .closed }
         arranging = false
         if asking != nil { ask(nil) }

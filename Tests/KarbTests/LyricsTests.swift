@@ -109,6 +109,33 @@ extension NotchBehaviour {
     #expect(!LyricsService.sameArtist("Justin Timberlake", "T.I.") && !LyricsService.sameArtist("Tina", "T.I.") && !LyricsService.sameArtist("", "T.I."))
 }
 
+/// The database's own answer for "Same Damn Time" was almost four seconds late from the first line to the last, unlike all the other entries.
+@MainActor @Test func wordsThatAreLateGiveWayToThoseTheOthersAgreeOn() throws {
+    func entry(_ id: Int, _ length: Double, late: Double = 0, cut: Double = 0) -> [String: Any] {
+        ["id": id, "trackName": "Song", "artistName": "Band", "duration": length, "syncedLyrics": (0..<40).map { i in
+            // Whoever wrote the late ones was not exact either.
+            let s = Double(i) * 6 + 10 + (late == 0 ? 0 : late + Double(i % 3) * 0.4) - (i >= 15 ? cut : 0)
+            return String(format: "[%02d:%05.2f] Words of line %d", Int(s) / 60, s.truncatingRemainder(dividingBy: 60), i)
+        }.joined(separator: "\n")]
+    }
+    func first(_ all: [[String: Any]], _ own: [String: Any]?) -> Double? { LyricsService.best(all, for: song("Song", 267.1), own: own)?.lines.first?.time }
+    let late = entry(1, 267, late: 3.8), right = entry(2, 267.1)
+    #expect(first([late, right, entry(3, 288)], late) == 10)
+    // Also when an entry of another length is the only one that agrees, and whatever comes first.
+    #expect(first([entry(3, 288), entry(4, 273), right, late], nil) == 10)
+    // One word against another: the database's own answer stays, and so does one that most agree with.
+    #expect(try #require(first([late, right], late)) > 13)
+    #expect(first([late, right, entry(3, 288)], right) == 10)
+    // Nothing is learned from the same entry coming twice, or from a version with another length only.
+    #expect(try #require(first([late, late, right], late)) > 13)
+    #expect(try #require(first([late, entry(3, 288), entry(4, 273)], late)) > 13)
+    // A shorter version of a song is not late, it has a part cut out. Then the others know nothing about it.
+    let short = entry(5, 267, cut: 30), full = try #require(LyricsService.best([short, right, entry(3, 288)], for: song("Song", 267.1), own: short))
+    #expect(full.lines[20].time == 100)
+    // A whole second in length means another file.
+    #expect(first([entry(6, 265.5, late: 3.8), right], entry(6, 265.5, late: 3.8)) == 10)
+}
+
 @MainActor @Test func theLineBeingSungStandsOut() {
     for paused in [false, true] {
         let now = LyricsView.light(5, now: 5, paused: paused)

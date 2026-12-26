@@ -11,7 +11,7 @@ struct EventRow: View {
                 Text(e.allDay ? tr("All day") : "\(e.start.clock) – \(e.end.clock)" + (compact || e.location.isEmpty ? "" : " · \(e.location)")).dim(compact ? 10 : 10.5)
             }
             Spacer(minLength: 0)
-            if let u = e.url { IconButton(icon: "video.fill", size: 11, help: tr("Join the call")) { NSWorkspace.shared.open(u) } }
+            if e.url != nil { IconButton(icon: "video.fill", size: 11, help: tr("Join the call")) { Calls.shared.join(e) } }
         }
         .opacity(e.end < .now ? 0.45 : 1)
     }
@@ -19,8 +19,8 @@ struct EventRow: View {
 
 struct CalendarModule: View {
     @ObservedObject private var c = CalendarService.shared
-    @State private var day = Date.now.startOfDay
-    @State private var query = ""
+    @Kept("calendar.day") private var day = Date.now.startOfDay
+    @Kept("calendar.search") private var query = ""
 
     var body: some View {
         if !c.access {
@@ -259,8 +259,8 @@ private struct KeyWindow: NSViewRepresentable {
 struct TodoModule: View {
     @ObservedObject private var s = TodoStore.shared
     @ObservedObject private var prefs = Prefs.shared
-    @State private var text = ""
-    @State private var trash = false
+    @Kept("task", .text) private var text = ""
+    @Kept("tasks.trash") private var trash = false
     @StateObject private var edit = TaskEdit()
     var body: some View {
         VStack(spacing: 8) {
@@ -277,7 +277,7 @@ struct TodoModule: View {
                     PillButton(title: tr("Empty trash")) { s.emptyTrash(); edit.forget() }
                 }
             } else if s.active.isEmpty { EmptyState(icon: "checkmark.circle", text: tr("All clear.")) } else {
-                ScrollView { VStack(spacing: 2) { ForEach(s.active) { TaskRow(item: $0, edit: edit) } }.padding(.bottom, edit.deleted == nil ? 0 : 28) }
+                ScrollView { VStack(spacing: 2) { ForEach(s.active) { TaskRow(item: $0, edit: edit) } }.padding(.bottom, edit.deleted == nil ? 0 : 28).keepsScroll("tasks") }
             }
         }.padding(.vertical, 6)
         .overlay(alignment: .bottom) { if edit.deleted != nil { UndoNotice(what: tr("Task deleted")) { withAnimation { edit.undo() } }.background(.black, in: Capsule()).padding(.bottom, 4).transition(.opacity) } }
@@ -302,7 +302,7 @@ struct NotesModule: View {
                     .padding(.horizontal, 9).padding(.vertical, 5)
                     .background(.white.opacity(s.selected == n.id ? 0.14 : 0.001), in: RoundedRectangle(cornerRadius: 8))
                     .onTapGesture { s.selected = n.id }.keyTarget { s.selected = n.id }
-                } } }
+                } }.keepsScroll("notes") }
             }.frame(width: 180)
             TextEditor(text: s.current).font(.system(size: 13)).foregroundStyle(.white).scrollContentBackground(.hidden).focused($focus).card(12, padding: 8).keyField()
         }.padding(.vertical, 6)

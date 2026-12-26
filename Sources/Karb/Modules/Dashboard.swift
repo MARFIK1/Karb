@@ -295,7 +295,7 @@ struct EventsWidget: View {
 
 struct TasksWidget: View {
     @ObservedObject private var s = TodoStore.shared
-    @State private var text = ""
+    @Kept("task", .text) private var text = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
             ForEach(s.open.prefix(3)) { TodoRow(item: $0) }
@@ -320,7 +320,7 @@ struct ShortcutsWidget: View {
             ForEach(list, id: \.self) { n in
                 Button { s.run(n) } label: { HStack(spacing: 6) { Image(systemName: s.running == n ? "hourglass" : "play.fill").font(.system(size: 8)).foregroundStyle(prefs.accent); Text(n).font(.system(size: 11)).foregroundStyle(.white).lineLimit(1); Spacer(minLength: 0) }.contentShape(Rectangle()) }.buttonStyle(.notch)
             }
-        } }.onAppear { s.load() }
+        }.keepsScroll("shortcuts") }.onAppear { s.load() }
     }
 }
 
@@ -363,7 +363,8 @@ struct QuoteWidget: View {
 
 /// Camera preview. The camera runs only while the mirror is turned on and visible.
 struct MirrorWidget: View {
-    @State private var on = false
+    /// The camera is off while the notch is closed, and on again for whoever only slipped off it.
+    @Kept("mirror") private var on = false
     var body: some View {
         ZStack {
             if on { CameraPreview() } else { VStack(spacing: 6) { Image(systemName: "web.camera").font(.system(size: 22)).foregroundStyle(.soft(0.6)); Text(tr("Mirror")).dim(); Text(tr("Click to use the camera. Nothing is recorded.")).font(.system(size: 10)).foregroundStyle(.soft(0.55)).multilineTextAlignment(.center) }.padding(.horizontal, 10) }

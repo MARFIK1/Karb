@@ -39,7 +39,8 @@ import Testing
 }
 
 @Test func spotifyIdsSurviveARestart() throws {
-    let name = "karb-test-\(UUID().uuidString)", d = try #require(UserDefaults(suiteName: name))
+    // A path in place of a name keeps the file out of the user's preferences, where an empty one would stay behind.
+    let name = FileManager.default.temporaryDirectory.appendingPathComponent("karb-test-\(UUID().uuidString)").path, d = try #require(UserDefaults(suiteName: name))
     defer { d.removePersistentDomain(forName: name) }
     for i in 0..<30 { KnownTracks.remember(Track(title: "T\(i)", artist: "A", album: "", duration: 1, id: "spotify:track:\(i)"), in: d) }
     KnownTracks.remember(Track(title: "Local", artist: "A", album: "", duration: 1, id: "spotify:local:x"), in: d)

@@ -3,7 +3,15 @@ import SwiftUI
 /// One thing the collapsed notch can show.
 struct LiveItem: Identifiable, Equatable {
     enum Kind: Equatable {
-        case media, pomodoro, idle, update
+        case media, pomodoro, idle, update, download
+        /// Something about a battery, see PowerIsland, and the small sign that stays while this Mac's is nearly empty.
+        case power, low
+        /// A video call is about to begin, see CallIsland.
+        case call
+        /// Longer than an hour at the start, so the numbers need more room.
+        case timer(long: Bool)
+        /// The time is up.
+        case bell
         case permission(Int)
         case event(EventItem)
         case notice(icon: String, image: NSImage?, text: String)
@@ -21,7 +29,11 @@ struct LiveItem: Identifiable, Equatable {
     var wing: CGFloat {
         switch kind {
         case .media, .idle, .permission, .update: 38
+        case .download: 52
+        case .timer(let long): long ? 62 : 50
+        case .bell, .power, .low: 50
         case .pomodoro, .event: 58
+        case .call: max(56, JoinButton.width(small: true) + 14)
         case .notice: 54
         case .level: 84
         }
@@ -52,20 +64,40 @@ struct LiveItem: Identifiable, Equatable {
             return LiveItem(id: "permission", kind: .permission(PermissionCenter.shared.pending.count), below: tr("%@: Claude asks about %@", p.project, p.tool))
         }
         if let notice { return notice }
+        let time = Countdown.shared
+        if time.stage == .over { return LiveItem(id: "bell", kind: .bell, below: time.title) }
+        let power = Power.shared
+        if power.news == .low { return LiveItem(id: "power", kind: .power) }
+        let calls = Calls.shared
+        if calls.call != nil, calls.large || calls.opening { return LiveItem(id: "call", kind: .call) }
         if update { return LiveItem(id: "update", kind: .update) }
+        if power.news != nil { return LiveItem(id: "power", kind: .power) }
+        let d = Downloads.shared
+        if let n = d.news { return LiveItem(id: "download", kind: .download, below: n == .done ? d.done?.title : nil) }
+        // The button must not come and go with the other activities.
+        if calls.waiting { return joinsMusic ? LiveItem(id: "media", kind: .media) : LiveItem(id: "call", kind: .call) }
         let a = activities
+        if a.isEmpty, power.sign { return LiveItem(id: "low", kind: .low) }
         if a.isEmpty { return Prefs.shared.d.idleIsland.isEmpty ? nil : LiveItem(id: "idle", kind: .idle) }
         return a[rotation % a.count]
     }
 
+    private var music: Bool { Prefs.shared.d.liveMedia && Prefs.shared.isOn(.media) && MediaService.shared.playing && !Prefs.shared.d.musicIsland.isEmpty }
+    /// While music plays, the button to join a call stands where its bars are.
+    var joinsMusic: Bool { Calls.shared.waiting && music && Prefs.shared.d.musicIsland.hasBars }
+
     private var activities: [LiveItem] {
-        let p = Prefs.shared, m = MediaService.shared, pomo = PomodoroService.shared
+        let p = Prefs.shared, pomo = PomodoroService.shared
         var out: [LiveItem] = []
-        if p.d.liveMedia, p.isOn(.media), m.playing, !p.d.musicIsland.isEmpty { out.append(LiveItem(id: "media", kind: .media)) }
+        if music { out.append(LiveItem(id: "media", kind: .media)) }
         if p.d.livePomodoro, p.isOn(.pomodoro), pomo.running { out.append(LiveItem(id: "pomodoro", kind: .pomodoro)) }
-        if p.d.liveCalendar, p.isOn(.calendar), let e = CalendarService.shared.next, e.start.timeIntervalSinceNow < Double(p.d.liveCalendarMinutes) * 60 {
+        if p.d.liveCalendar, p.isOn(.calendar), let e = CalendarService.shared.events.first(where: { !$0.allDay && $0.start > .now && !Calls.shared.done.contains(Calls.key($0)) }), e.start.timeIntervalSinceNow < Double(p.d.liveCalendarMinutes) * 60 {
             out.append(LiveItem(id: "event", kind: .event(e), below: e.title.isEmpty ? nil : e.title))
         }
+        // While music plays, the time or the ring of a download stands where its bars are.
+        let time = Countdown.shared, bars = out.first?.kind == .media && p.d.musicIsland.hasBars
+        if time.counting, !bars { out.append(LiveItem(id: "timer", kind: .timer(long: time.isLong))) }
+        if Downloads.shared.going, !bars || time.counting { out.append(LiveItem(id: "download", kind: .download)) }
         return out
     }
 

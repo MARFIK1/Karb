@@ -218,9 +218,12 @@ struct ClosedPane: View {
             Toggle(tr("Volume"), isOn: $prefs.d.hudVolume)
             Toggle(tr("Brightness"), isOn: $prefs.d.hudBrightness)
             Toggle(tr("Charger connected or disconnected"), isOn: $prefs.d.hudPower)
+            Toggle(tr("Low battery"), isOn: $prefs.d.hudLow)
             Toggle(tr("Headphones and other Bluetooth devices"), isOn: $prefs.d.liveBluetooth)
+            Toggle(tr("Downloading files"), isOn: $prefs.d.liveDownloads)
             Toggle(tr("Notifications"), isOn: $prefs.d.liveNotifications)
             Toggle(tr("Upcoming event"), isOn: $prefs.d.liveCalendar)
+            Toggle(tr("Join button before video calls"), isOn: $prefs.d.liveCalls)
             Toggle(tr("Pomodoro timer"), isOn: $prefs.d.livePomodoro)
         }
         Section {

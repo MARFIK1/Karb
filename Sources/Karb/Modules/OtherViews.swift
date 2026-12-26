@@ -68,7 +68,7 @@ struct ScreenTimeModule: View {
                             Bar(value: a.seconds / max(s.apps[0].seconds, 1), color: prefs.accent, height: 3)
                         }
                     }
-                } } }
+                } }.keepsScroll("apps") }
             }.padding(.vertical, 8)
         }
     }
@@ -113,7 +113,7 @@ struct HealthRings: View {
 struct HealthModule: View {
     @ObservedObject private var h = HealthService.shared
     @ObservedObject private var prefs = Prefs.shared
-    @State private var chart = false
+    @Kept("health.chart") private var chart = false
     var body: some View {
         if let s = h.session { SessionView(session: s) } else {
             HStack(spacing: 24) {
@@ -187,9 +187,9 @@ struct SessionView: View {
 struct WeatherModule: View {
     @ObservedObject private var w = WeatherService.shared
     @ObservedObject private var prefs = Prefs.shared
-    @State private var query = ""
-    @State private var places: [Place] = []
-    @State private var searching = false
+    @Kept("weather.search") private var query = ""
+    @Kept("weather.places") private var places: [Place] = []
+    @Kept("weather.searching") private var searching = false
     var body: some View {
         if !w.configured || searching {
             VStack(spacing: 8) {
@@ -254,7 +254,7 @@ struct NotificationsModule: View {
                             Text(i.date.clock).dim(10)
                             IconButton(icon: "xmark", size: 9, box: 20, help: tr("Dismiss")) { withAnimation { n.items.removeAll { $0.id == i.id } } }
                         }.card(12, padding: 8).onTapGesture { n.open(i) }.keyTarget { n.open(i) }
-                    } } }
+                    } }.keepsScroll("notifications") }
                 }.padding(.vertical, 6)
             }
         }
@@ -267,7 +267,7 @@ struct AICodingModule: View {
     @ObservedObject private var permissions = PermissionCenter.shared
     @ObservedObject private var s = AISessions.shared
     @ObservedObject private var prefs = Prefs.shared
-    @State private var selected: String?
+    @Kept("session") private var selected: String? = nil
     var body: some View {
         Group {
             if let ask = permissions.pending.first { PermissionCard(ask: ask, waiting: permissions.pending.count - 1).id(ask.id) }
@@ -280,7 +280,7 @@ struct AICodingModule: View {
                             VStack(alignment: .leading, spacing: 1) { Text(x.title).strong(11.5); Text("\(x.project) · \(x.status.text)").dim(10) }
                             Spacer(minLength: 0)
                         }.padding(8).background(.white.opacity(x.id == cur.id ? 0.13 : 0.001), in: RoundedRectangle(cornerRadius: 9)).onTapGesture { selected = x.id }.keyTarget { selected = x.id }
-                    } } }.frame(width: 250)
+                    } }.keepsScroll("sessions") }.frame(width: 250)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text(cur.project).strong(); if !cur.branch.isEmpty, cur.branch != "HEAD" { Label(cur.branch, systemImage: "arrow.triangle.branch").font(.system(size: 10)).foregroundStyle(.soft(0.55)).lineLimit(1) }
@@ -318,7 +318,7 @@ struct CodeHostingModule: View {
                             if i.draft { Text(tr("Draft")).dim(10) }
                             Text(i.updated, format: .relative(presentation: .numeric, unitsStyle: .narrow)).dim(10)
                         }.card(11, padding: 8).onTapGesture { NSWorkspace.shared.open(i.url) }.keyTarget { NSWorkspace.shared.open(i.url) }
-                    } } }
+                    } }.keepsScroll("reviews") }
                 }
             }.padding(.vertical, 6)
         }
@@ -330,8 +330,8 @@ func languageName(_ c: String) -> String { c == "auto" ? tr("Detect") : (appLoca
 
 struct TranslationModule: View {
     @ObservedObject private var prefs = Prefs.shared
-    @State private var input = Demo.active ? "Good morning! The meeting moved to 3 pm." : ""
-    @State private var output = Demo.active ? "Dzień dobry! Spotkanie przesunięto na 15:00." : ""
+    @Kept("translate.from", .text) private var input = Demo.active ? "Good morning! The meeting moved to 3 pm." : ""
+    @Kept("translate.to", .text) private var output = Demo.active ? "Dzień dobry! Spotkanie przesunięto na 15:00." : ""
     @State private var busy = false
     @State private var error: String?
     @State private var request = 0

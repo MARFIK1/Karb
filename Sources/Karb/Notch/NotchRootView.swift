@@ -37,6 +37,10 @@ struct NotchRootView: View {
     @ObservedObject private var permissions = PermissionCenter.shared
     @ObservedObject private var ambient = AmbientColorService.shared
     @ObservedObject private var history = LayoutHistory.shared
+    @ObservedObject private var downloads = Downloads.shared
+    @ObservedObject private var timer = Countdown.shared
+    @ObservedObject private var power = Power.shared
+    @ObservedObject private var calls = Calls.shared
     @ObservedObject private var motion = Motion.shared
 
     private var expanded: Bool { vm.mode != .closed }
@@ -73,7 +77,7 @@ struct NotchRootView: View {
             // In a stack of its own, so that what is going away stays inside the island. Without it SwiftUI puts it behind the
             // black shape and leaves it uncut, and icons show below the closing island.
             ZStack(alignment: .top) { content }
-                .frame(width: size.width, height: size.height, alignment: .top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 // While the island opens, SwiftUI can cut this a few points beside or below the black shape. Black that is larger than
                 // the island is then what shows there, and not widgets on the wallpaper.
                 .background { Color.black.padding([.horizontal, .bottom], -40) }
@@ -81,7 +85,7 @@ struct NotchRootView: View {
             if let c = ambient.color { IslandFrame(color: c, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true), glows: false).transition(.opacity) }
             if live.light, !expanded { IslandLight(color: prefs.accent, outline: NotchShape(top: shape.top, bottom: shape.bottom, open: true)).transition(.opacity) }
         }
-        .frame(width: size.width, height: size.height)
+        .modifier(IslandSize(size: size))
         .contentShape(Rectangle())
         .onTapGesture { if vm.mode == .closed { if live.current?.kind == .update, UpdateService.shared.stage != .moved { SettingsWindow.show(.general) } else { vm.open() } } }
         .contextMenu {
@@ -103,9 +107,9 @@ struct NotchRootView: View {
         // Waits until the icons are nearly gone, so the song's title does not lie on top of them.
         case .closed: ZStack(alignment: .top) { CollapsedView(vm: vm) }.transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.07)), removal: Self.leaving))
         // Each is as large as it will be in the end: laid out to the changing width, the icons would run to the middle and back.
-        case .open: ExpandedView(vm: vm).frame(width: vm.openWidth).transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)), removal: Self.leaving))
-        case .drop: DropView(vm: vm).frame(width: vm.size(.drop).width).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
-        case .snap: SnapView(vm: vm).frame(width: vm.size(.snap).width).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
+        case .open: ExpandedView(vm: vm).frame(width: vm.openWidth, height: vm.size(.open).height, alignment: .top).transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.94, anchor: .top)), removal: Self.leaving))
+        case .drop: DropView(vm: vm).frame(width: vm.size(.drop).width, height: vm.size(.drop).height, alignment: .top).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
+        case .snap: SnapView(vm: vm).frame(width: vm.size(.snap).width, height: vm.size(.snap).height, alignment: .top).transition(.asymmetric(insertion: .opacity, removal: Self.leaving))
         }
     }
     /// Gone before the island has become much smaller.
@@ -120,33 +124,38 @@ struct CollapsedView: View {
     @ObservedObject private var media = MediaService.shared
     @ObservedObject private var prefs = Prefs.shared
     @ObservedObject private var permissions = PermissionCenter.shared
+    @ObservedObject private var downloads = Downloads.shared
+    @ObservedObject private var timer = Countdown.shared
+    @ObservedObject private var power = Power.shared
+    @ObservedObject private var calls = Calls.shared
 
     var body: some View {
         if let item = live.current, let layout = vm.layout(item) {
-            IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth).id("\(item.id) \(vm.crowded)").transition(.opacity)
-        } else if let item = live.current, item.kind == .update, !vm.crowded {
+            IslandView(layout: layout, notch: vm.notch, screen: vm.screenWidth, time: vm.barsWidth, joins: live.joinsMusic).id(item.id).transition(.swap)
+        } else if let item = live.current, vm.isLarge(item) {
             VStack(spacing: 0) {
                 Color.clear.frame(height: vm.notch.height)
-                UpdateIsland(small: false).frame(height: NotchVM.updateSize.height)
+                Group { if item.kind == .update { UpdateIsland(small: false) } else if item.kind == .download { DownloadIsland() } else if item.kind == .power { PowerIsland() } else if item.kind == .call { CallIsland() } else { TimerIsland() } }.frame(height: NotchVM.largeSize.height)
             }
             .frame(maxWidth: .infinity)
+            .id(item.id + " large")
             .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.8, anchor: .top)), removal: .opacity.animation(.easeOut(duration: 0.12))))
         } else if let item = live.current {
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     left(item).frame(width: item.wing)
-                    Color.clear.frame(width: vm.notch.width)
+                    Spacer(minLength: 0)
                     right(item).frame(width: item.wing)
                 }
                 .frame(height: vm.notch.height)
                 if let b = vm.below(item) {
-                    Text(b).font(.system(size: 11, weight: .medium)).foregroundStyle(.soft(0.85)).lineLimit(1)
+                    Text(b).font(.system(size: 11, weight: .medium)).foregroundStyle(.soft(0.85)).lineLimit(1).truncationMode(item.kind == .download ? .middle : .tail)
                         .padding(.horizontal, 14).frame(height: 20)
                 }
             }
-            .frame(maxWidth: .infinity)
+            .atEdges(vm.notch.width + item.wing * 2)
             .id(item.id)
-            .transition(.opacity)
+            .transition(.swap)
         }
     }
 
@@ -154,6 +163,11 @@ struct CollapsedView: View {
         switch i.kind {
         case .media, .idle: EmptyView()
         case .update: UpdateIsland(small: true)
+        case .download: DownloadSide(left: true)
+        case .timer: TimerRing()
+        case .bell: TimerDot()
+        case .power, .low: PowerSide(left: true, stays: i.kind == .low)
+        case .call: CallSide(left: true)
         case .permission: Image(systemName: "hand.raised.fill").glyph(prefs.accent)
         case .pomodoro: Image(systemName: PomodoroService.shared.phase.icon).glyph(prefs.accent)
         case .event(let e): RoundedRectangle(cornerRadius: 2).fill(e.color).frame(width: 4, height: 16)
@@ -167,6 +181,11 @@ struct CollapsedView: View {
         switch i.kind {
         case .media, .idle: EmptyView()
         case .update: UpdateLabel(small: true)
+        case .download: DownloadSide(left: false)
+        case .timer: TimerTime()
+        case .bell: TimerLength()
+        case .power, .low: PowerSide(left: false, stays: i.kind == .low)
+        case .call: CallSide(left: false)
         case .permission(let n): Text("\(n)").small()
         case .pomodoro: TimelineView(.periodic(from: .now, by: 1)) { t in Text(mmss(PomodoroService.shared.left(at: t.date))).small() }
         case .event(let e): TimelineView(.periodic(from: .now, by: 15)) { t in Text("\(max(0, Int((e.start.timeIntervalSince(t.date) / 60).rounded(.up)))) min").small() }
@@ -258,6 +277,9 @@ struct MusicBars: NSViewRepresentable {
 struct ExpandedView: View {
     @ObservedObject var vm: NotchVM
     @ObservedObject private var history = LayoutHistory.shared
+    @ObservedObject private var downloads = Downloads.shared
+    @ObservedObject private var timer = Countdown.shared
+    @ObservedObject private var calls = Calls.shared
     @ObservedObject private var prefs = Prefs.shared
 
     var body: some View {
@@ -313,7 +335,15 @@ struct ExpandedView: View {
 
             TabStrip(vm: vm).frame(height: NotchVM.tabBar).padding(.top, 4)
             if vm.noticeHeight > 0 { ZStack {
-                if let q = vm.asking { TimeChoice(what: q, vm: vm).transition(.opacity) } else if let what = history.notice { UndoNotice(what: what).transition(.opacity) } else if vm.arranging, vm.picking == nil { Text(tr("Drag to reorder · Right-click an icon to hide it")).dim(11).transition(.opacity) }
+                if vm.asking == .timer || vm.asking == .minutes { TimerChoice(vm: vm).transition(.opacity) } else if vm.asking == .awake { AwakeChoice(vm: vm).transition(.opacity) } else if let what = history.notice { UndoNotice(what: what).transition(.opacity) } else if vm.arranging { if vm.picking == nil { Text(tr("Drag to reorder · Right-click an icon to hide it")).dim(11).transition(.opacity) } } else if vm.strips {
+                    HStack(spacing: 4) {
+                        let parts = (calls.waiting ? 1 : 0) + (timer.stage != .off ? 1 : 0) + (downloads.strip ? 1 : 0)
+                        if calls.waiting { CallStrip(tight: parts > 1) { vm.pinned = false; vm.close() }.transition(.opacity) }
+                        if timer.stage != .off { TimerStrip(tight: parts > 1).transition(.opacity) }
+                        // There is no room for three, and a download needs nobody.
+                        if downloads.strip, parts < 3 { DownloadStrip(tight: parts > 1) { vm.pinned = false; vm.close() }.transition(.opacity) }
+                    }.transition(.opacity)
+                }
                 if vm.arranging { HStack { Spacer(); PillButton(title: vm.picking == nil ? tr("Done") : tr("Cancel")) { if vm.picking != nil { vm.stopPicking() } else { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { vm.arranging = false } } }.fixedSize() }.padding(.trailing, 16).transition(.opacity) }
             }.frame(height: vm.noticeHeight) }
         }
