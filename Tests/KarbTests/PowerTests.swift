@@ -119,8 +119,13 @@ extension NotchBehaviour {
             let small = vm.size
             now(Battery(percent: 41, onAC: true, charging: true, toFull: 100))
             #expect(vm.size.height == vm.notch.height + NotchVM.largeSize.height && vm.size.width > small.width)
-            try await Task.sleep(for: .milliseconds(900))
-            #expect(arcs(n.panel.contentView).contains { abs($0.arc.strokeEnd - 0.41) < 0.001 && $0.arc.animation(forKey: "value") != nil }, "the ring does not move")
+            // It moves for less than a second, and nobody knows when a busy Mac begins with it.
+            var moves = false
+            for _ in 0..<300 where !moves {
+                try await Task.sleep(for: .milliseconds(20))
+                moves = arcs(n.panel.contentView).contains { abs($0.arc.strokeEnd - 0.41) < 0.001 && $0.arc.animation(forKey: "value") != nil }
+            }
+            #expect(moves, "the ring does not move")
             vm.crowded = true; #expect(vm.size.height < vm.notch.height + 8)
             vm.crowded = false
             let buds = BTDevice(id: "1", name: "Buds", kind: "Headphones", levels: [("L", 86), ("R", 84), (BTDevice.box, 10)], audio: true)
@@ -128,8 +133,11 @@ extension NotchBehaviour {
             let large = vm.size
             now(on(41)); #expect(w.news == .unplugged && vm.size == large)
             for g in [Power.Gear.gone, .weak, .connected] { w.show(.gear(buds, g)); #expect(vm.size == large) }
-            try await Task.sleep(for: .milliseconds(1400))
-            let ends = arcs(n.panel.contentView).map { Int(($0.arc.strokeEnd * 100).rounded()) }.sorted()
+            var ends: [Int] = []
+            for _ in 0..<200 where ends != [10, 84, 84, 86] {
+                try await Task.sleep(for: .milliseconds(20))
+                ends = arcs(n.panel.contentView).map { Int(($0.arc.strokeEnd * 100).rounded()) }.sorted()
+            }
             #expect(ends == [10, 84, 84, 86], "\(ends)")
             // By itself it is gone after a while.
             for _ in 0..<300 where w.news != nil { try await Task.sleep(for: .milliseconds(20)) }

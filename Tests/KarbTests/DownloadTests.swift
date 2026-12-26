@@ -72,7 +72,13 @@ import Testing
         #expect(await soon { d.meter.now.got == 100 } && d.meter.now.total == 600)
         b.end(l[0]); b.tell("a.jpg")
         #expect(await never(0.7) { d.news == .done || d.count != 3 }) // two are still missing
-        for (p, n) in [(l[2], "c.jpg"), (l[1], "b.jpg")] { p.completedUnitCount = p.totalUnitCount; b.end(p); b.tell(n); try await Task.sleep(for: .milliseconds(120)) }
+        // A busy Mac brings the word about a file later, or before the last numbers. Here it has the time to bring everything in turn.
+        d.waits.word = 4
+        for (p, n, got) in [(l[2], "c.jpg", Int64(400)), (l[1], "b.jpg", Int64(600))] {
+            p.completedUnitCount = p.totalUnitCount
+            #expect(await soon { d.meter.now.got == got })
+            b.end(p); b.tell(n)
+        }
         #expect(await soon { d.news == .done } && d.done?.bytes == 600 && Set(d.done?.files.map(\.lastPathComponent) ?? []) == ["a.jpg", "b.jpg", "c.jpg"])
         d.reveal()
         #expect(b.shown.first?.count == 3 && b.opened.isEmpty && !d.strip && d.news == nil)

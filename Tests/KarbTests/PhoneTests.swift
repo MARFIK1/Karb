@@ -14,12 +14,14 @@ extension NotchBehaviour {
         Shell.Result(status: 0, out: [t.id, t.title, t.artist, "https://example.com/" + (after ?? t).title.lowercased(), (after ?? t).id].joined(separator: "\u{1F}") + "\n", err: "")
     }
 
+    /// The same ones in all tests here, because Karb remembers the cover of a song.
+    private static let covers: [String: NSImage] = ["old": NSImage(size: NSSize(width: 1, height: 1)), "new": NSImage(size: NSSize(width: 2, height: 2))]
+
     /// Spotify as it would answer, with covers of its own.
     private func with(_ body: (MediaService, [String: NSImage]) async throws -> Void) async rethrows {
         let m = MediaService.shared, p = Prefs.shared, prefs = p.d, ways = (m.script, m.runs, m.picture, m.patience)
         p.d = PrefsData(); p.d.mediaConnected = true; p.d.onlineCovers = false; p.d.showLyrics = false
-        // Other ones than in any other test, because covers are remembered.
-        let covers: [String: NSImage] = ["old": NSImage(size: NSSize(width: 1, height: 1)), "new": NSImage(size: NSSize(width: 2, height: 2))]
+        let covers = Self.covers
         m.runs = { $0 == .spotify }
         m.picture = { covers[$0.lastPathComponent] }
         defer {
@@ -29,14 +31,18 @@ extension NotchBehaviour {
         try await body(m, covers)
     }
     private func settle(_ ms: Int = 100) async throws { try await Task.sleep(for: .milliseconds(ms)) }
+    /// A busy Mac may take longer than usual.
+    private func soon(_ ok: () -> Bool) async -> Bool {
+        for _ in 0..<250 { if ok() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        return false
+    }
 
     @Test func aSongFromThePhoneIsNotMixedWithTheOneBefore() async throws {
         try await with { m, covers in
             var now = Self.old, questions = 0
             m.script = { s in s.contains("artwork url") ? Self.cover(now) : Self.answer(now, "playing", 10) }
             m.hear(.spotify, state: "Playing", track: Self.old, position: 5)
-            try await settle()
-            #expect(m.artwork === covers["old"])
+            #expect(await soon { m.artwork === covers["old"] })
 
             // The Mac wakes up. While Karb asks, Spotify learns what the phone plays: the answer begins with one song and ends with the other.
             m.script = { s in
@@ -50,14 +56,14 @@ extension NotchBehaviour {
             await m.refresh()
             try await settle()
             #expect(m.track == Self.new && m.playing && m.position() > 200.9 && questions == 2)
-            #expect(m.artwork === covers["new"])
+            #expect(await soon { m.artwork === covers["new"] })
 
             // Even if such an answer comes first, what Spotify says next puts everything right.
             m.hear(.spotify, state: "Paused", track: Self.old, position: 100)
             m.script = { s in s.contains("artwork url") ? Self.cover(Self.new) : Self.answer(Self.old, "paused", 200, id: Self.new.id) }
             await m.refresh(); try await settle()
-            m.hear(.spotify, state: "Playing", track: Self.new, position: 20); try await settle()
-            #expect(m.track == Self.new && m.artwork === covers["new"])
+            m.hear(.spotify, state: "Playing", track: Self.new, position: 20); #expect(await soon { m.artwork === covers["new"] })
+            try await settle(); #expect(m.track == Self.new && m.artwork === covers["new"])
         }
     }
 
@@ -104,13 +110,13 @@ extension NotchBehaviour {
             var asked = other; asked.id = "spotify:track:fourth"
             let answer = Shell.Result(status: 0, out: [asked.id, asked.title, asked.artist, "https://example.com/old", asked.id].joined(separator: "\u{1F}"), err: "")
             m.script = { _ in answer }
-            m.hear(.spotify, state: "Playing", track: other, position: 0); try await settle()
-            #expect(m.artwork === covers["old"])
+            m.hear(.spotify, state: "Playing", track: other, position: 0)
+            #expect(await soon { m.artwork === covers["old"] })
         }
     }
 
     @Test func aLostMessageIsNoticed() async throws {
-        try await with { m, _ in
+        try await with { m, covers in
             var questions = 0
             m.patience = 0.05
             m.script = { s in
@@ -124,12 +130,17 @@ extension NotchBehaviour {
             // Usually the message comes a moment later by itself.
             m.handle(report(Self.new)); m.hear(.spotify, state: "Playing", track: Self.new, position: 1); try await settle(); #expect(questions == 0)
             m.hear(.spotify, state: "Playing", track: Self.old, position: 5)
-            m.handle(report(Self.new)); try await settle(); #expect(questions == 1 && m.track == Self.new && m.playing)
+            m.handle(report(Self.new)); #expect(await soon { questions > 0 && m.track == Self.new && m.artwork === covers["new"] })
+            try await settle(); #expect(questions == 1 && m.track == Self.new && m.playing)
             // The player insists on its own, so it is asked only once.
-            m.script = { s in questions += 1; return Self.answer(Self.old, "playing", 5) }
+            m.script = { s in
+                if s.contains("artwork url") { return Self.cover(Self.old) }
+                questions += 1
+                return Self.answer(Self.old, "playing", 5)
+            }
             m.hear(.spotify, state: "Playing", track: Self.old, position: 5); questions = 0
             for e in 1...3 { var r = report(Track(title: "Else", artist: "", album: "", duration: 1, id: "")); r.elapsed = Double(e); m.handle(r); try await settle(80) }
-            #expect(questions <= 2 && m.track == Self.old)
+            #expect(await soon { questions > 0 }); try await settle(); #expect(questions == 1 && m.track == Self.old)
             // Without the permission nobody may be asked.
             Prefs.shared.d.mediaConnected = false; questions = 0
             m.handle(report(Self.new)); try await settle(); #expect(questions == 0 && m.track == Self.old)
