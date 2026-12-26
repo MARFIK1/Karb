@@ -92,7 +92,8 @@ extension NotchBehaviour {
                 return s.contains("set player position") ? Shell.Result(status: 0, out: "", err: "") : Self.answer(Self.new, "playing", 90)
             }
             await m.refresh(); #expect(abs(m.position() - 90) < 1)
-            try await settle(400); #expect(abs(m.position() - 90) < 1.5)
+            // Asked twice, moved, and asked once more a moment after that. The last question must not reach the next test.
+            #expect(await soon { questions == 4 }); try await settle(); #expect(questions == 4 && abs(m.position() - 90) < 1.5)
         }
     }
 
