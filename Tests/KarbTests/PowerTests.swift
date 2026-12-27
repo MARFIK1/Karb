@@ -105,6 +105,9 @@ extension NotchBehaviour {
     /// On the real island: large with room, small without, and the ring ends where the battery is.
     @Test(.enabled(if: !NSScreen.screens.isEmpty)) func theRingFillsUpToTheBattery() async throws {
         _ = NSApplication.shared
+        // With Reduce motion, as on the computers of GitHub, nothing would move.
+        Motion.shared.forced = false
+        defer { Motion.shared.forced = nil }
         try await with(on(40)) { w, now in
             let n = NotchController(screen: NSScreen.screens[0]), vm = n.vm
             n.pointer = { NSPoint(x: 0, y: 0) }
